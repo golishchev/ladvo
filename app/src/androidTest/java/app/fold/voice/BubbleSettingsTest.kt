@@ -31,12 +31,23 @@ internal fun testBubbleSettings(screen: Activity, results: Bundle) {
         prefs.edit().putBoolean("round", false).apply()
         results.putString("bubble_legacy", "OK")
 
-        var updates = 0
-        val panel = screen.showBubbleSettings(prefs) { updates++ }
+        fun children(v: View): List<View> = if (v is ViewGroup)
+            listOf(v) + (0 until v.childCount).flatMap { children(v.getChildAt(it)) }
+            else listOf(v)
+        var requested = false
+        val setup = screen.showBubbleSettings(prefs, permissions = { requested = true }) {}
         try {
-            fun children(v: View): List<View> = if (v is ViewGroup)
-                listOf(v) + (0 until v.childCount).flatMap { children(v.getChildAt(it)) }
-                else listOf(v)
+            children(setup.window!!.decorView).filterIsInstance<TextView>().single {
+                it.text == "Настроить разрешения"
+            }.performClick()
+            check(requested && !setup.isShowing)
+            results.putString("bubble_setup", "OK")
+        } finally {
+            setup.dismiss()
+        }
+        var updates = 0
+        val panel = screen.showBubbleSettings(prefs, permissions = null) { updates++ }
+        try {
             val tree = panel.window!!.decorView
             fun option(name: String) = children(tree).filterIsInstance<RadioButton>().single {
                 it.text == name || it.contentDescription == name

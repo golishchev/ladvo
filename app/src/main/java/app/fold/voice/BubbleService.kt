@@ -102,7 +102,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 LayoutParams.FLAG_ALT_FOCUSABLE_IM, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            title = getString(R.string.bubble_name)
+            title = getString(R.string.app_name)
             fitInsetsTypes = 0
             softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         }
@@ -175,7 +175,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             return
         }
         if (checkSelfPermission(RECORD_AUDIO) != PERMISSION_GRANTED) {
-            warn("Разрешите микрофон в приложении «Ladvo»")
+            warn("Откройте Ladvo → Разрешения → Микрофон")
             return
         }
         val options = SpeechOptions.read(prefs)
@@ -269,6 +269,10 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     }
     override fun onInterrupt() { end() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onUnbind(intent: Intent): Boolean {
+        binding.value = false
+        return super.onUnbind(intent)
+    }
     override fun onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(this)
         end()

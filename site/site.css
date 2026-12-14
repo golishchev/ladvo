@@ -234,6 +234,9 @@ summary::-webkit-details-marker { display: none; }
 .faq summary::after { content: "+"; font-weight: 400; font-size: 1.625rem; line-height: 1; }
 .faq details[open] summary::after { content: "−"; }
 .faq p { margin: -.375rem 0 1.5rem; }
+.steps .faq { margin-top: .625rem; }
+.steps .faq summary { padding-block: .625rem; font-size: 1rem; font-weight: 500; gap: .625rem; }
+.steps .faq p { margin: 0 0 1rem; }
 footer { padding-block: 2rem; border-top: 1px solid var(--rule); }
 footer small { font-size: .9375rem; color: var(--muted); }
 

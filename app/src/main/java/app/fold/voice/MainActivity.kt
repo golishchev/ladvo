@@ -18,8 +18,9 @@ import kotlinx.coroutines.*
 
 /** Settings only. Dictation always belongs to the keyboard overlay. */
 class MainActivity : Activity() {
-    private enum class Page { BUBBLE, STYLES, TERMS, CLOUD, ACTIVATE_CLOUD, UPDATES }
+    private enum class Page { PERMISSIONS, BUBBLE, STYLES, TERMS, CLOUD, ACTIVATE_CLOUD, UPDATES }
     private var panel: Pair<Page, Dialog>? = null
+    private var guide: PermissionGuide? = null
     private val windows = mutableSetOf<Dialog>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs by lazy { getSharedPreferences("options", MODE_PRIVATE) }
@@ -30,6 +31,7 @@ class MainActivity : Activity() {
     private val preview by lazy { FrameLayout(this) }
     private lateinit var workspace: Workspace
     private var observation: Job? = null
+    private lateinit var permissions: TextView
     private lateinit var bubble: TextView
     private lateinit var language: TextView
     private lateinit var style: TextView
@@ -58,6 +60,7 @@ class MainActivity : Activity() {
         }
         val first = ui.pane()
         val dictation = ui.section(first, "Диктовка")
+        permissions = ui.choice(dictation, "Разрешения", action = ::openPermissions)
         bubble = ui.choice(dictation, "Плавающая кнопка", preview) { openPage(Page.BUBBLE) }
         ui.pause(dictation, options.pauseMs)
         val capture = ui.section(first, "Во время записи")
@@ -91,10 +94,13 @@ class MainActivity : Activity() {
         Page.entries.firstOrNull { it.name == previous }?.let(::openPage)
     }
 
+    private fun openPermissions() = openPage(Page.PERMISSIONS)
+
     private fun openPage(page: Page) {
         val dialog = when (page) {
+            Page.PERMISSIONS -> PermissionGuide(this, ::requestAccess).also { guide = it }.show(access())
             Page.UPDATES -> showUpdates(updates)
-            Page.BUBBLE -> showBubbleSettings(::refresh)
+            Page.BUBBLE -> showBubbleSettings(prefs, if (access().ready) null else ::openPermissions, ::refresh)
             Page.STYLES -> showStyleScreen { refreshStyle(SpeechOptions.read(prefs)) }
             Page.TERMS -> showTerms { refreshTerms(SpeechOptions.read(prefs)) }
             Page.CLOUD, Page.ACTIVATE_CLOUD -> showOpenAiSettings(scope, prefs, key,
@@ -112,19 +118,41 @@ class MainActivity : Activity() {
             override fun onViewAttachedToWindow(view: View) = Unit
             override fun onViewDetachedFromWindow(view: View) {
                 windows -= dialog
+                if (guide?.dialog === dialog) guide = null
                 if (panel?.second === dialog) panel = null
                 view.removeOnAttachStateChangeListener(this)
             }
         })
     }
 
+    private fun access() = DictationAccess(
+        microphone = checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED,
+        service = serviceStatus(),
+        showButton = prefs.getBoolean("bubbleEnabled", true),
+        microphoneBlocked = prefs.getBoolean("microphoneBlocked", false) &&
+            !shouldShowRequestPermissionRationale(RECORD_AUDIO)
+    )
+
+    private fun requestAccess(action: PermissionAction) {
+        when (action) {
+            PermissionAction.MICROPHONE -> requestPermissions(arrayOf(RECORD_AUDIO), 43)
+            PermissionAction.ENABLE_BUTTON -> {
+                prefs.edit { putBoolean("bubbleEnabled", true) }
+                refreshBubble()
+            }
+            PermissionAction.APP_INFO, PermissionAction.ACCESSIBILITY -> openPermissionSettings(action)
+        }
+    }
+
     private fun refreshBubble() {
+        val state = access()
+        permissions.text = state.summary
         bubble.text = when {
-            checkSelfPermission(RECORD_AUDIO) != PERMISSION_GRANTED -> "Разрешить микрофон"
-            !BubbleService.connection.value -> "Включить над клавиатурой"
-            prefs.getBoolean("bubbleEnabled", true) -> "Включена · Настроить вид"
+            !state.ready -> "Вид и положение"
+            state.showButton -> "Включена · Настроить вид"
             else -> "Выключена"
         }
+        guide?.update(state)
     }
 
     private fun refreshStyle(o: SpeechOptions) {
@@ -284,14 +312,19 @@ class MainActivity : Activity() {
     @Deprecated("Android permission callback")
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code != 43) return
-        refresh()
-        if (results.firstOrNull() == PERMISSION_GRANTED) openPage(Page.BUBBLE)
-        else notice("Для диктовки разрешите микрофон")
+        if (code != 43 || permissions.firstOrNull() != RECORD_AUDIO || results.isEmpty()) return
+        prefs.edit {
+            putBoolean("microphoneBlocked",
+                results.first() != PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(RECORD_AUDIO))
+        }
+        refreshBubble()
     }
 
     override fun onResume() {
         super.onResume()
+        if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED && prefs.contains("microphoneBlocked")) {
+            prefs.edit { remove("microphoneBlocked") }
+        }
         updates.resume()
         refresh()
     }

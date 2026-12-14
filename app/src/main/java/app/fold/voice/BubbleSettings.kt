@@ -1,12 +1,9 @@
 package app.fold.voice
 
-import android.Manifest.permission.RECORD_AUDIO
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -14,7 +11,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -23,10 +19,9 @@ import android.widget.*
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 
-internal fun Activity.showBubbleSettings(changed: () -> Unit) =
-    showBubbleSettings(getSharedPreferences("options", Context.MODE_PRIVATE), changed)
-
-internal fun Activity.showBubbleSettings(prefs: SharedPreferences, changed: () -> Unit): Dialog {
+internal fun Activity.showBubbleSettings(
+    prefs: SharedPreferences, permissions: (() -> Unit)?, changed: () -> Unit
+): Dialog {
     val host = this
     val panel = Dialog(this, R.style.LadvoTheme)
     val ui = SettingsDesign(this)
@@ -68,11 +63,9 @@ internal fun Activity.showBubbleSettings(prefs: SharedPreferences, changed: () -
         })
         render()
 
-        val ready = BubbleService.connection.value
-        val authorized = checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED
         first.addView(group().apply {
             setPadding(dp(16), 0, dp(16), 0)
-            if (authorized && ready) {
+            if (permissions == null) {
                 addView(Switch(host).apply {
                     styleSwitch(this)
                     text = "Показывать над клавиатурой"
@@ -87,19 +80,15 @@ internal fun Activity.showBubbleSettings(prefs: SharedPreferences, changed: () -
                     }
                 })
             } else {
-                val hint = if (authorized)
-                    "Чтобы вставлять текст, включите «Ladvo · Flow Bubble» в разделе «Установленные приложения»."
-                else "Для диктовки над клавиатурой нужен доступ к микрофону."
-                addView(label(hint, 14, muted).apply { setPadding(0, dp(14), 0, 0) })
-                addView(label(if (authorized) "Открыть специальные возможности" else "Разрешить микрофон",
-                    15, accent, true).apply {
-                    minHeight = dp(48)
+                addView(label("Настроить разрешения", 16, accent).apply {
+                    typeface = medium
+                    minHeight = dp(60)
                     gravity = Gravity.CENTER_VERTICAL
                     background = ripple(10)
+                    isFocusable = true
                     setOnClickListener {
                         panel.dismiss()
-                        if (authorized) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        else requestPermissions(arrayOf(RECORD_AUDIO), 43)
+                        permissions()
                     }
                 })
             }

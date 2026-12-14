@@ -80,7 +80,7 @@ class LayoutProbe : Instrumentation() {
                 val widgets = descendants(root)
                 val labels = widgets.filterIsInstance<TextView>().map { it.text.toString() }
                 check(widgets.none { it is EditText })
-                check(labels.containsAll(listOf("Ladvo", "Обновления", "Длина паузы", "Не выключать экран",
+                check(labels.containsAll(listOf("Ladvo", "Разрешения", "Обновления", "Длина паузы", "Не выключать экран",
                     "Короткая вибрация", "Плавающая кнопка", "Язык диктовки", "Стиль и пунктуация",
                     "Словарь", "Распознавание речи", "Обработка текста", "OpenAI · ключ и модель")))
                 val radios = widgets.filterIsInstance<RadioButton>()
@@ -110,6 +110,7 @@ class LayoutProbe : Instrumentation() {
                 testVoiceConsent(screen, results)
                 testUpdateDownload(results)
                 testUpdates(screen, results)
+                testPermissionGuide(screen, results)
                 testBubbleSettings(screen, results)
                 val bar = screen.settingsHeader("Словарь", {})
                 check(bar.getChildAt(0) == bar.backButton && bar.backButton.contentDescription == "Назад")
