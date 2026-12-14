@@ -1,0 +1,30 @@
+<resources>
+    <color name="canvas">#F3F5F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#191C27</color>
+    <color name="muted">#5E667A</color>
+    <color name="accent">#304FD9</color>
+    <color name="soft">#EDF0F7</color>
+    <color name="divider">#E1E5EE</color>
+    <color name="danger">#BB303B</color>
+    <color name="fill">#304FD9</color>
+    <color name="switch_off">#858DA0</color>
+    <style name="LadvoTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:colorBackground">@color/canvas</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:alertDialogTheme">@style/RechDialog</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="RechDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@drawable/dialog_surface</item>
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+    </style>
+</resources>

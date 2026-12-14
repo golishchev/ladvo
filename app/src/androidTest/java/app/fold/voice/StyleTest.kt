@@ -1,0 +1,93 @@
+package app.fold.voice
+
+import android.app.Activity
+import android.content.Context
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.Switch
+import android.widget.TextView
+import java.util.UUID
+
+internal fun testStyles(results: Bundle) {
+    // Keys written by previous releases must keep resolving to the same editing modes.
+    val savedTitles = mapOf(
+        "CLEAN" to "Исправить текст",
+        "BUSINESS" to "Написать по-деловому",
+        "CASUAL" to "Написать по-дружески",
+        "MESSAGE" to "Сократить для чата",
+        "NOTES" to "Разбить на пункты",
+        "CUSTOM" to "Свой стиль"
+    )
+    for ((key, title) in savedTitles) {
+        val style = Style.valueOf(key)
+        check(style.title == title)
+        check(style.description.isNotBlank() && style.description != style.instruction)
+        if (style == Style.CUSTOM) continue
+        check(style.example.contains("бюджет") && style.example.contains("срок"))
+        val prompt = instruction(style, "", MIXED)
+        check(prompt.startsWith(style.instruction) && style.example !in prompt && style.description !in prompt)
+        check(!finishText(style.example, true).endsWith('.'))
+    }
+    check(finishText(Style.MESSAGE.example, true).endsWith('?'))
+    check(finishText(Style.NOTES.example, true).endsWith("1. Обсудить бюджет.\n2. Согласовать сроки"))
+    check(instruction(Style.CUSTOM, "Сохрани термины.").startsWith("Сохрани термины."))
+    results.putString("style_names_and_examples", "OK")
+}
+
+internal fun testStyleEdits(screen: Activity, results: Bundle) {
+    val file = "style-test-${UUID.randomUUID()}"
+    val prefs = screen.getSharedPreferences(file, Context.MODE_PRIVATE)
+    prefs.edit().putString("style", Style.BUSINESS.name).apply()
+    var changed = 0
+    val dialog = screen.showStyleScreen(prefs) { changed++ }
+    fun descendants(view: View): List<View> = when {
+        view.visibility != View.VISIBLE -> emptyList()
+        view is ViewGroup -> (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) }
+        else -> listOf(view)
+    }
+    fun controls() = descendants(dialog.requireViewById(android.R.id.content))
+    fun label(value: String) = controls().filterIsInstance<TextView>().single { it.text.toString() == value }
+    fun click(value: String) {
+        var view: View = label(value)
+        while (!view.isClickable) view = view.parent as View
+        check(view.performClick())
+    }
+    fun read() = SpeechOptions.read(prefs)
+    fun back() = check(controls().single { it.contentDescription == "Назад" }.performClick())
+    val custom = "Оставляй технические термины."
+    try {
+        val punctuation = controls().filterIsInstance<Switch>().single()
+        checkPageWidth(screen, dialog, punctuation)
+        punctuation.performClick()
+        check(read().noPeriod && changed == 1)
+        label(Style.BUSINESS.example.dropLast(1))
+        click(Style.CUSTOM.title)
+        check(read().style == Style.BUSINESS)
+        check(controls().filterIsInstance<TextView>().none { it.text == "Сохранить" })
+        val field = controls().filterIsInstance<EditText>().single()
+        checkPageWidth(screen, dialog, field)
+        field.setText("  $custom  ")
+        check(read().style == Style.CUSTOM && read().custom == custom)
+        field.setText("  ")
+        check(read().style == Style.BUSINESS && read().custom.isEmpty())
+        field.setText(custom)
+        back()
+        check(dialog.isShowing && read().style == Style.CUSTOM)
+        label(custom)
+        click(Style.NOTES.title)
+        check(!dialog.isShowing && read().style == Style.NOTES && read().custom == custom)
+        val reopened = screen.showStyleScreen(prefs) { changed++ }
+        try {
+            val title = descendants(reopened.requireViewById(android.R.id.content))
+                .filterIsInstance<TextView>().single { it.text.toString() == Style.CUSTOM.title }
+            (title.parent.parent as View).performClick()
+            check(read().style == Style.CUSTOM && read().custom == custom)
+        } finally { reopened.dismiss() }
+        results.putString("style_immediate_and_back", "OK")
+    } finally {
+        dialog.dismiss()
+        screen.deleteSharedPreferences(file)
+    }
+}

@@ -1,0 +1,6 @@
+# Keep vendor notices byte-for-byte, including the original line endings.
+app/src/main/assets/licenses/* -text -whitespace linguist-vendored
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+*.jar binary
+*.sh text eol=lf

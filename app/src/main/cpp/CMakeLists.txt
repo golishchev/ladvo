@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.22)
+project(rech LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(BUILD_SHARED_LIBS OFF)
+foreach(opt LLAMA_BUILD_COMMON LLAMA_BUILD_TOOLS LLAMA_BUILD_TESTS LLAMA_BUILD_EXAMPLES
+        LLAMA_BUILD_SERVER LLAMA_BUILD_APP LLAMA_BUILD_UI LLAMA_OPENSSL GGML_NATIVE GGML_OPENMP
+        GGML_METAL GGML_BLAS GGML_ACCELERATE GGML_LLAMAFILE GGML_CPU_KLEIDIAI GGML_BACKEND_DL)
+    set(${opt} OFF CACHE BOOL "" FORCE)
+endforeach()
+add_subdirectory("${LLAMA_SRC}" llama EXCLUDE_FROM_ALL)
+if(ANDROID)
+    add_library(rech SHARED editor.cpp)
+    target_link_options(rech PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--exclude-libs,ALL")
+else()
+    add_executable(rech editor.cpp)
+endif()
+target_link_libraries(rech PRIVATE llama)

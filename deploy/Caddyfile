@@ -1,0 +1,28 @@
+www.ladvo.ru {
+	redir https://ladvo.ru{uri} permanent
+}
+
+ladvo.ru {
+	root * /srv/current
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=86400"
+	}
+
+	@apk path /download/ladvo.apk /releases/*.apk
+	header @apk {
+		Content-Type application/vnd.android.package-archive
+		Content-Disposition attachment
+	}
+	@fresh path /updates.json /download/ladvo.apk
+	header @fresh Cache-Control "no-store"
+	header /releases/* Cache-Control "public, max-age=31536000, immutable"
+
+	@assets path / /privacy/ /*.css /*.js /*.svg
+	encode @assets gzip
+	file_server
+}

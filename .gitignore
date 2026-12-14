@@ -1,0 +1,32 @@
+.gradle/
+.kotlin/
+local.properties
+**/build/
+/dist/
+.idea/
+*.iml
+# Native ARM build and SHA-256 verified model assets, prepared by scripts/
+/app/src/main/assets/giga/
+/app/src/main/assets/llm/
+/app/src/main/jniLibs/arm64-v8a/librech.so
+
+# Local artifacts, credentials and generated test data
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+*.idsig
+*.lineage
+*.part
+*.log
+.DS_Store
+.env
+.env.*
+**/.taste-skill/
+**/node_modules/
+__pycache__/
+*.pyc
+/app/src/debug/assets/test.wav

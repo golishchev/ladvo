@@ -1,0 +1,10 @@
+GigaAM v4 CTC E2E by Giga, converted to INT8 ONNX by ai-babai. MIT, see gigaam.txt
+https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/b383b237364db47ff2e0682cde51be5396c97b7b/ctc-e2e
+Silero VAD v6.3, Silero Team. MIT, see silero.txt
+https://github.com/snakers4/silero-vad/tree/v6.3
+ONNX Runtime 1.26.0 (Android), Microsoft. MIT, see onnxruntime.txt and onnxruntime-third-party.txt
+https://github.com/microsoft/onnxruntime/tree/v1.26.0
+Qwen3.5-0.8B by Qwen Team, Q5_K_M GGUF quantization by Unsloth. Apache-2.0, see apache-2.0.txt
+https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0
+llama.cpp (including ggml) b9999 by ggml authors. MIT, see llama.txt
+https://github.com/ggml-org/llama.cpp/tree/b9999

@@ -1,0 +1,23 @@
+name: ladvo
+services:
+  web:
+    image: caddy:2-alpine@sha256:834468128c7696cec0ceea6172f7d692daf645ae51983ca76e39da54a97c570d
+    restart: unless-stopped
+    ports:
+      - "${LADVO_IP:?Set LADVO_IP}:80:80"
+      - "${LADVO_IP:?Set LADVO_IP}:443:443"
+      - "${LADVO_IP:?Set LADVO_IP}:443:443/udp"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./published:/srv:ro
+      - data:/data
+      - config:/config
+    tmpfs: [/tmp]
+
+volumes:
+  data:
+  config:

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ladvo — диктовка для Android</title>
+  <meta name="author" content="Dmitriy Golishchev">
+  <meta name="description" content="Диктуйте прямо в чате, письме или заметке. Ladvo распознаёт речь и правит текст на телефоне. В паузах можно печатать как обычно.">
+  <meta name="theme-color" content="#fafaf8">
+  <link rel="canonical" href="https://ladvo.ru/">
+  <meta property="og:url" content="https://ladvo.ru/">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:site_name" content="Ladvo">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Ladvo — диктовка для Android">
+  <meta property="og:description" content="Говорите, а в паузах правьте текст привычной клавиатурой. Распознавание и редактор работают на телефоне.">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">К содержанию</a>
+  <header class="wrap">
+    <a class="brand" href="/" aria-label="Ladvo, главная"><img src="/ladvo.svg" alt="" width="36" height="36">Ladvo</a>
+    <nav aria-label="Разделы">
+      <a href="#styles">Стили</a>
+      <a href="#install">Установка</a>
+      <a href="#questions">Вопросы</a>
+    </nav>
+    <a class="source" href="https://github.com/golishchev/ladvo" lang="en">GitHub
+      <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
+    </a>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="title">
+      <div class="intro">
+        <h1 id="title">Диктовка<br>для Android</h1>
+        <p>Нажмите на волну над клавиатурой и&nbsp;говорите. В&nbsp;паузах Ladvo исправит текст прямо на&nbsp;телефоне и&nbsp;вставит его у&nbsp;курсора.</p>
+        <div class="actions">
+          <a class="download" href="/download/ladvo.apk" download>
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            Скачать APK
+          </a>
+          <a class="guide" href="#install">Как установить</a>
+        </div>
+        <p class="spec">Android 14+ · ARM64 · Бета <span data-version>0.7.0</span> · <span data-size>838 МиБ</span></p>
+      </div>
+
+      <div class="demo" aria-label="Пример диктовки" role="group">
+        <div class="spoken">
+          <p class="label">Пример без микрофона</p>
+          <p id="phrase"><span>ну я это буду минут через десять</span> <span>встречай у метро</span></p>
+          <button id="play" type="button" aria-controls="typed" hidden>
+            <span class="bubble" aria-hidden="true">
+              <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="stop"></span>
+            </span>
+            <span id="action">Запустить пример</span>
+            <span class="sr" id="stop-hint" hidden>Нажмите, чтобы завершить пример</span>
+          </button>
+        </div>
+        <div class="entry" role="status">
+          <p id="typed"><span>Буду через 10 минут.</span> Встречай у&nbsp;метро.</p>
+        </div>
+        <div class="keyboard" aria-hidden="true">
+          <div>
+            <span>й</span><span>ц</span><span>у</span><span>к</span><span>е</span><span>н</span><span>г</span><span>ш</span><span>щ</span><span>з</span><span>х</span><span>ъ</span>
+          </div>
+          <div>
+            <span>ф</span><span>ы</span><span>в</span><span>а</span><span>п</span><span>р</span><span>о</span><span>л</span><span>д</span><span>ж</span><span>э</span>
+          </div>
+          <div>
+            <span class="wide"><svg viewBox="0 0 24 24"><path d="M12 4 2 14h6v6h8v-6h6Z"/></svg></span>
+            <span>я</span><span>ч</span><span>с</span><span>м</span><span>и</span><span>т</span><span>ь</span><span>б</span><span>ю</span>
+            <span class="wide"><svg viewBox="0 0 24 24"><path d="M3 12 9 4h12v16H9Zm9-3 6 6m0-6-6 6"/></svg></span>
+          </div>
+          <div>
+            <span class="symbols">?123</span><span>,</span>
+            <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0m-6.5-5v.8m5-.8v.8"/></svg></span>
+            <span class="space">Русский</span><span>.</span>
+            <span class="wide"><svg viewBox="0 0 24 24"><path d="M20 6v8H5m4-4-4 4 4 4"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="styles" class="block wrap" aria-labelledby="style-title">
+      <div>
+        <h2 id="style-title">Одна фраза,<br>пять стилей</h2>
+        <p class="lead">Выберите стиль и сравните примеры из&nbsp;приложения. В&nbsp;Ladvo можно задать и&nbsp;свои правила правки.</p>
+      </div>
+      <div class="examples">
+        <p class="label">Исходная фраза</p>
+        <p class="original">«Давай, ну, завтра обсудим бюджет и&nbsp;ещё надо сроки согласовать»</p>
+        <fieldset>
+          <legend class="sr">Стиль правки</legend>
+          <label><input type="radio" name="style" value="clean" checked>Исправить текст</label>
+          <label><input type="radio" name="style" value="message">Сократить для чата</label>
+          <label><input type="radio" name="style" value="business">Написать по-деловому</label>
+          <label><input type="radio" name="style" value="casual">Написать по-дружески</label>
+          <label><input type="radio" name="style" value="notes">Разбить на пункты</label>
+        </fieldset>
+        <div class="output" role="status">
+          <p data-style="clean">Давай завтра обсудим бюджет и&nbsp;согласуем сроки.</p>
+          <p data-style="message">Обсудим завтра бюджет и&nbsp;согласуем сроки?</p>
+          <p data-style="business">Предлагаю завтра обсудить бюджет и&nbsp;согласовать сроки.</p>
+          <p data-style="casual">Давай завтра пройдёмся по&nbsp;бюджету и&nbsp;договоримся о&nbsp;сроках.</p>
+          <p data-style="notes">На завтра<br>1. Обсудить бюджет.<br>2. Согласовать сроки.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="block wrap" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">Установка</h2>
+        <p class="lead">Для тестирования нужны Android&nbsp;14 или новее и&nbsp;процессор ARM64. GigaAM и&nbsp;Qwen уже входят в&nbsp;APK. Бета-версия предназначена для совершеннолетних.</p>
+        <a class="download" href="/download/ladvo.apk" download>Скачать Ladvo&nbsp;<span data-version>0.7.0</span></a>
+      </div>
+      <ol class="steps">
+        <li><h3>Откройте скачанный APK</h3>
+          <p>Проверьте, что скачали файл с&nbsp;ladvo.ru. Если Android попросит, разрешите браузеру установку из&nbsp;этого источника.</p>
+          <details id="checksum" hidden>
+            <summary>Контрольная сумма SHA-256</summary>
+            <code></code>
+          </details>
+        </li>
+        <li><h3>Включите плавающую кнопку</h3>
+          <p>В&nbsp;Ladvo откройте раздел «Плавающая кнопка» и&nbsp;разрешите доступ к&nbsp;микрофону. В&nbsp;специальных возможностях Android включите службу «Ladvo · Flow Bubble». Она показывает кнопку над клавиатурой и&nbsp;вставляет текст.</p>
+        </li>
+        <li><h3>Откройте чат или заметку</h3>
+          <p>Коснитесь поля ввода, нажмите на&nbsp;волну и&nbsp;скажите фразу. В&nbsp;паузах можно печатать и&nbsp;двигать курсор, а&nbsp;потом продолжать диктовку. Ещё одно нажатие на&nbsp;кнопку выключит микрофон.</p>
+        </li>
+      </ol>
+    </section>
+    <section id="questions" class="block wrap" aria-labelledby="questions-title">
+      <h2 id="questions-title">Вопросы</h2>
+      <div class="faq">
+        <details>
+          <summary>Работает ли диктовка без интернета?</summary>
+          <p>Да. GigaAM распознаёт речь, а&nbsp;Qwen правит текст прямо на&nbsp;телефоне. Если нужна только расшифровка, в&nbsp;разделе «Обработка текста» выберите «Без обработки».</p>
+        </details>
+        <details>
+          <summary>Сколько места займут модели?</summary>
+          <p>GigaAM читает данные прямо из&nbsp;APK. При первом запуске Qwen приложение распакует модель на&nbsp;телефоне. Для неё понадобится ещё около 590&nbsp;МБ.</p>
+        </details>
+        <details>
+          <summary>Что получит OpenAI?</summary>
+          <p>Если выберете OpenAI, введёте свой ключ API и&nbsp;разрешите отправку, после каждой паузы в&nbsp;OpenAI уйдут расшифровка со&nbsp;словарными заменами и&nbsp;инструкция стиля. Аудио останется на&nbsp;телефоне. API оплачивается отдельно.</p>
+        </details>
+        <details>
+          <summary>Можно смешивать русский и&nbsp;английский?</summary>
+          <p>Да. Выберите «Русский и&nbsp;английский». В&nbsp;словарь можно добавить замену «коуд-ревью» на&nbsp;<span lang="en">code review</span>. Она сработает только при точном совпадении.</p>
+        </details>
+        <details>
+          <summary>Есть другие модели распознавания?</summary>
+          <p>Если выбран один язык, в&nbsp;разделе «Распознавание речи» можно включить тестирование моделей Google Basic и&nbsp;Advanced. Доступность зависит от&nbsp;телефона и&nbsp;языка. <br><a href="/privacy/">Какие данные получает Google</a></p>
+        </details>
+        <details>
+          <summary>Как изменить длину паузы?</summary>
+          <p>Выберите в&nbsp;настройках короткую паузу (0,5&nbsp;секунды), среднюю (1&nbsp;секунда) или длинную (2&nbsp;секунды). Столько Ladvo ждёт после окончания фразы, прежде чем передать её редактору.</p>
+        </details>
+        <details>
+          <summary>Что делать, если кнопка мешает?</summary>
+          <p>Перетащите её в&nbsp;удобное место. В&nbsp;разделе «Плавающая кнопка» можно изменить размер, форму и&nbsp;цвет.</p>
+        </details>
+        <details>
+          <summary>Как приходят обновления?</summary>
+          <p>По умолчанию обновления устанавливаются вручную. Чтобы получать их автоматически, включите автообновления в&nbsp;Ladvo и&nbsp;один раз разрешите приложению установку. В&nbsp;безлимитной сети Ladvo скачает новую версию с&nbsp;ladvo.ru. Android может попросить подтвердить установку.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="/" aria-label="Ladvo, в начало"><img src="/ladvo.svg" alt="" width="36" height="36">Ladvo</a>
+    <a href="/privacy/">Конфиденциальность</a>
+    <a href="https://github.com/golishchev/ladvo/blob/main/LICENSE" lang="en">Apache 2.0</a>
+    <small>© 2026 Dmitriy Golishchev</small>
+  </footer>
+</body>
+</html>
