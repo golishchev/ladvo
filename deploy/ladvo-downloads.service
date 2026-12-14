@@ -1,0 +1,32 @@
+[Unit]
+Description=Ladvo APK download totals for CronBox
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+UMask=0077
+StateDirectory=ladvo-downloads
+StateDirectoryMode=0700
+RuntimeDirectory=ladvo-downloads
+RuntimeDirectoryMode=0700
+LoadCredential=cronbox-url:/etc/ladvo/cronbox-url
+BindReadOnlyPaths=/var/lib/docker/volumes/ladvo_data/_data/ladvo-stats:/run/ladvo-downloads/events
+ExecStart=/usr/bin/python3 -IB /opt/ladvo/downloads.py serve --logs /run/ladvo-downloads/events
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

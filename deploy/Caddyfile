@@ -1,3 +1,16 @@
+{
+	# Errors use a different logger. Drop the request object there too.
+	log default {
+		format filter {
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+			}
+		}
+	}
+}
+
 www.ladvo.ru {
 	redir https://ladvo.ru{uri} permanent
 }
@@ -18,6 +31,37 @@ ladvo.ru {
 		Content-Type application/vnd.android.package-archive
 		Content-Disposition attachment
 	}
+
+	# Keep only server-side transfer metadata for the two APK routes.
+	log downloads {
+		output file /data/ladvo-stats/downloads.json {
+			mode 0644
+			roll_size 8MiB
+			roll_interval 24h
+			roll_keep 32
+			roll_uncompressed
+			roll_keep_for 336h
+		}
+		format filter {
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+				bytes_read delete
+				duration delete
+			}
+		}
+	}
+	@ignore not {
+		method GET
+		path_regexp ^/(download/ladvo[.]apk|releases/ladvo-[0-9]+[.][0-9]+[.][0-9]+-arm64[.]apk)$
+	}
+	log_skip @ignore
+	log_append /download/ladvo.apk source site
+	log_append /releases/*.apk source release
+	log_append @apk length {http.response.header.Content-Length}
+	log_append @apk modified {http.response.header.Last-Modified}
+
 	@fresh path /updates.json /download/ladvo.apk
 	header @fresh Cache-Control "no-store"
 	header /releases/* Cache-Control "public, max-age=31536000, immutable"
