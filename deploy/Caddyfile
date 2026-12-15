@@ -11,6 +11,11 @@
 	}
 }
 
+# The automatic HTTP redirect bypasses the HTTPS site's log_skip rules.
+http://ladvo.ru {
+	redir https://ladvo.ru{uri} 308
+}
+
 www.ladvo.ru {
 	redir https://ladvo.ru{uri} permanent
 }
