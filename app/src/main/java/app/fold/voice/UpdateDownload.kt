@@ -16,16 +16,22 @@ import java.net.URLConnection
 import java.security.MessageDigest
 import java.util.HexFormat
 
+internal interface DownloadAsset {
+    val url: String
+    val size: Long
+    val sha256: String
+}
+
 internal data class AppRelease(
-    val versionCode: Long, val versionName: String, val size: Long, val sha256: String
-) {
+    val versionCode: Long, val versionName: String, override val size: Long, override val sha256: String
+) : DownloadAsset {
     init {
         require(versionCode in 1L..Int.MAX_VALUE && size in 1L..Int.MAX_VALUE)
         require(Regex("""[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}""").matches(versionName))
         require(Regex("[0-9a-f]{64}").matches(sha256))
     }
 
-    val url get() = "https://ladvo.ru/releases/ladvo-$versionName-arm64.apk"
+    override val url get() = "https://ladvo.ru/releases/ladvo-$versionName-arm64.apk"
 }
 
 internal object UpdateDownload {
@@ -84,26 +90,32 @@ internal object UpdateDownload {
                 fields.getValue("size").toLong(), fields.getValue("sha256"))
         }
 
+    internal fun fetch(open: (URL) -> URLConnection, release: AppRelease, file: File, active: () -> Boolean) =
+        transfer(open, release, file, active, {}, {})
+
     /** The caller chooses a private staging file keyed by the expected SHA-256. */
-    internal fun fetch(open: (URL) -> URLConnection, release: AppRelease, file: File, active: () -> Boolean) {
+    internal fun transfer(
+        open: (URL) -> URLConnection, asset: DownloadAsset, file: File, active: () -> Boolean,
+        onBytes: (Long) -> Unit, onVerify: () -> Unit
+    ) {
         fun ensureActive() {
-            if (!active()) throw InterruptedIOException("Update stopped")
+            if (!active()) throw InterruptedIOException("Download stopped")
         }
         ensureActive()
-        val size = release.size
+        val size = asset.size
         val offset = file.length().takeIf { it <= size } ?: 0L
         val buffer = ByteArray(128 * 1024)
-        if (offset < size) request(open, release.url, offset) { response ->
+        if (offset < size) request(open, asset.url, offset) { response ->
             val code = response.responseCode
             val range = response.getHeaderField("Content-Range")
             val append = when {
                 code == 200 && range == null -> false // The server ignored Range.
                 code == 206 && offset > 0 && range == "bytes $offset-${size - 1}/$size" -> true
-                else -> throw ProtocolException("Invalid APK response")
+                else -> throw ProtocolException("Invalid file response")
             }
             var remaining = if (append) size - offset else size
             val length = response.contentLengthLong
-            if (length != -1L && length != remaining) throw ProtocolException("Invalid APK length")
+            if (length != -1L && length != remaining) throw ProtocolException("Invalid file length")
             response.inputStream.use { input ->
                 ensureActive()
                 FileOutputStream(file, append).use { output ->
@@ -111,16 +123,20 @@ internal object UpdateDownload {
                         ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
-                        if (count > remaining) throw ProtocolException("Excess APK data")
+                        if (count > remaining) throw ProtocolException("Excess data")
+                        ensureActive()
                         output.write(buffer, 0, count)
                         remaining -= count
+                        onBytes(size - remaining)
                     }
                 }
             }
-            if (remaining != 0L) throw EOFException("Incomplete APK")
+            if (remaining != 0L) throw EOFException("Incomplete file")
         }
 
         // Include any bytes persisted by earlier jobs, even for an already complete file.
+        ensureActive()
+        onVerify()
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             while (true) {
@@ -130,9 +146,10 @@ internal object UpdateDownload {
                 digest.update(buffer, 0, count)
             }
         }
-        if (file.length() != size || HexFormat.of().formatHex(digest.digest()) != release.sha256) {
+        if (file.length() != size || HexFormat.of().formatHex(digest.digest()) != asset.sha256) {
             file.delete()
-            throw ProtocolException("APK checksum mismatch")
+            throw ProtocolException("Checksum mismatch")
         }
+        ensureActive()
     }
 }

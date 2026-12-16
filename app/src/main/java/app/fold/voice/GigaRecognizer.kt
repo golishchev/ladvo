@@ -23,16 +23,19 @@ internal class GigaRecognizer(context: Context) : AutoCloseable {
     init {
         OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2)
-            // Uncompressed APK assets can be mapped without a JVM copy of the weights.
-            fun session(name: String) = context.assets.openFd("giga/$name").use { asset ->
+            // Map both the bundled frontend and the verified weights without a JVM copy.
+            frontend = context.assets.openFd("giga/preprocessor.onnx").use { asset ->
                 FileInputStream(asset.fileDescriptor).use { file ->
                     val bytes = file.channel.map(FileChannel.MapMode.READ_ONLY, asset.startOffset, asset.length)
                     env.createSession(bytes, options)
                 }
             }
-            frontend = session("preprocessor.onnx")
             try {
-                model = session("model.int8.onnx")
+                val weights = ModelSlot(context.noBackupFilesDir, GIGA_MODEL)
+                check(weights.ready) { "GigaAM ещё не загружена" }
+                model = FileInputStream(weights.file).use { file ->
+                    env.createSession(file.channel.map(FileChannel.MapMode.READ_ONLY, 0, GIGA_MODEL.size), options)
+                }
             } catch (error: Throwable) {
                 frontend.close()
                 throw error

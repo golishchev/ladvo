@@ -89,6 +89,8 @@ internal class PhraseWorker(
     }
 ) : AutoCloseable {
     private val checkLanguage = LanguageGuard(options.language)
+    private val gigaFile = ModelSlot(context.noBackupFilesDir, GIGA_MODEL)
+    private val qwenFile = ModelSlot(context.noBackupFilesDir, QWEN_MODEL)
     private val giga = lazy { GigaRecognizer(context) }
     private val qwen = lazy { QwenEditor(context) }
     var fallbackNotice = "Не удалось проверить правку."
@@ -96,7 +98,7 @@ internal class PhraseWorker(
 
     fun warmUp() {
         if (options.voice == Voice.GIGA) giga.value
-        if (options.editor == Editor.QWEN) runCatching { qwen.value }
+        if (options.editor == Editor.QWEN && qwenFile.ready) runCatching { qwen.value }
     }
 
     suspend fun recognize(audio: FloatArray): String? {
@@ -110,8 +112,10 @@ internal class PhraseWorker(
         if (options.googleSpeechBeta && kind != Voice.GIGA) {
             attempt { recognizeGoogle(kind, options.language, audio) }?.let { return it }
         }
-        val text = giga.value.transcribe(audio)
-        if (checkLanguage.accepts(text)) return text
+        if (gigaFile.ready) {
+            val text = giga.value.transcribe(audio)
+            if (checkLanguage.accepts(text)) return text
+        }
         if (!options.googleSpeechBeta) return null
         // Retry from the same waveform. Translating a bad transcript would invent words.
         val locales = if (options.language == MIXED) listOf("ru-RU", "en-US") else listOf(options.language)
@@ -125,6 +129,11 @@ internal class PhraseWorker(
     suspend fun edit(phrase: Terms.Prepared, style: Style = options.style): String? {
         val raw = phrase.text
         if (options.editor == Editor.ORIGINAL) return raw
+        if (options.editor == Editor.QWEN && !qwenFile.ready) {
+            fallbackNotice = "Qwen ещё не загружена."
+            return null
+        }
+        fallbackNotice = "Не удалось проверить правку."
         val rules = instruction(style, options.custom, options.language)
         // A paid request must not be retried implicitly.
         repeat(if (options.editor == Editor.OPENAI) 1 else 2) { pass ->

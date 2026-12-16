@@ -3,7 +3,6 @@ package app.fold.voice
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** The native decoder is confined to the worker consuming completed phrases. */
 internal class QwenEditor(context: Context) : AutoCloseable {
@@ -11,28 +10,12 @@ internal class QwenEditor(context: Context) : AutoCloseable {
     private external fun generate(handle: Long, prompt: ByteArray): ByteArray?
     private external fun destroy(handle: Long)
 
-    companion object {
-        private const val SIZE = 590057728L
-        // llama.cpp needs a seekable standalone file for mmap. APK data is read-only.
-        @Synchronized
-        private fun weights(context: Context): File {
-            val model = File(context.noBackupFilesDir, "qwen-c3ef5827b322.gguf")
-            if (model.length() == SIZE) return model
-            val tmp = File(model.parentFile, model.name + ".part")
-            try {
-                context.assets.open("llm/editor.gguf").use { source ->
-                    tmp.outputStream().use { source.copyTo(it, 256 * 1024) }
-                }
-                check(tmp.length() == SIZE && tmp.renameTo(model)) { "Не удалось подготовить Qwen" }
-            } finally { tmp.delete() }
-            return model
-        }
-    }
-
     private var handle: Long
     init {
+        val weights = ModelSlot(context.noBackupFilesDir, QWEN_MODEL)
+        check(weights.ready) { "Qwen ещё не загружена" }
         System.loadLibrary("rech")
-        handle = create(weights(context).absolutePath.toByteArray())
+        handle = create(weights.file.absolutePath.toByteArray())
         check(handle != 0L) { "Не удалось открыть Qwen" }
     }
 

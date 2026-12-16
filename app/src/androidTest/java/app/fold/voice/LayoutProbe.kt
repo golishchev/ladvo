@@ -111,6 +111,7 @@ class LayoutProbe : Instrumentation() {
                 testModelCatalog(results)
                 testVoiceConsent(screen, results)
                 testUpdateDownload(results)
+                testModelProgressView(screen, results)
                 testUpdates(screen, results)
                 testPermissionGuide(screen, results)
                 testBubbleSettings(screen, results)
@@ -220,6 +221,7 @@ class LayoutProbe : Instrumentation() {
                 testOpenAiSettings(screen, results)
                 results.putString("matching_page_widths", "OK")
                 testOpenAiKey(targetContext, results)
+                testModelDownloads(targetContext, results)
                 testCloud(targetContext, results)
                 if (pipeline) testPipeline(targetContext, results)
             }

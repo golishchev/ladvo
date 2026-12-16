@@ -88,6 +88,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        ModelDownloads(this).ensure()
         binding.value = true
         prefs.registerOnSharedPreferenceChangeListener(this)
         if (inputMethod?.currentInputStarted == true) begin(inputMethod?.currentInputEditorInfo)
@@ -246,6 +247,11 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             return
         }
         val options = SpeechOptions.read(prefs)
+        if (options.voice == Voice.GIGA && !ModelSlot(noBackupFilesDir, GIGA_MODEL).ready) {
+            ModelDownloads(this).ensure()
+            warn("GigaAM ещё не загружена. Проверьте загрузку в Ladvo.")
+            return
+        }
         val current = SpeechSession(this) { view.level = it }
         val feedback = CaptureFeedback(view, CaptureOptions.read(prefs))
         captureFeedback = feedback

@@ -97,6 +97,7 @@ internal class PermissionGuide(
     private val host: Activity,
     private val firstRun: Boolean = false,
     accessibilityOpened: Boolean = false,
+    private val retryModels: () -> Unit = {},
     private val request: (PermissionAction) -> Unit
 ) {
     var accessibilityOpened = accessibilityOpened
@@ -104,10 +105,17 @@ internal class PermissionGuide(
     val dialog = Dialog(host, R.style.LadvoTheme)
     private val ui = SettingsDesign(dialog.context)
     private val scroll = ScrollView(dialog.context)
+    private val body = ui.column()
     private val progress = ui.heading("")
     private val steps = ui.group()
     private val helpHeading = ui.heading("Помощь")
     private val help = ui.group()
+    private val modelProgress by lazy {
+        ModelProgressView(dialog.context).also {
+            it.onRetry(retryModels)
+            body.addView(it, body.indexOfChild(helpHeading))
+        }
+    }
     private var previous: DictationAccess? = null
     private var closeAnswer: (() -> Unit)? = null
 
@@ -115,7 +123,7 @@ internal class PermissionGuide(
         val root = column()
         val title = if (firstRun) "Настройка Ladvo" else "Разрешения"
         root.addView(host.settingsHeader(title, dialog::dismiss))
-        val body = column().apply { setPadding(0, dp(6), 0, dp(20)) }
+        body.setPadding(0, dp(6), 0, dp(20))
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         steps.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -199,6 +207,8 @@ internal class PermissionGuide(
         page(dialog, root)
         dialog
     }
+
+    fun showModelProgress(progress: List<ModelProgress>) = modelProgress.update(progress)
 
     private fun perform(action: PermissionAction) {
         val enabling = action == PermissionAction.ACCESSIBILITY && previous?.service == ServiceStatus.INACTIVE

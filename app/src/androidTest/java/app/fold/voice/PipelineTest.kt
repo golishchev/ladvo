@@ -1,19 +1,24 @@
 package app.fold.voice
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
 import java.util.UUID
 
 internal fun testPauseOptions(context: Context, results: Bundle) {
     val name = "pauses-${UUID.randomUUID()}"
     val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     try {
-        check(SpeechOptions.read(prefs).pauseMs == 1000)
+        val defaults = SpeechOptions.read(prefs)
+        check(defaults.pauseMs == 1000)
+        check(defaults.voice == Voice.GIGA && defaults.editor == Editor.QWEN)
+        results.putString("default_giga_qwen", "OK")
         for ((saved, expected) in mapOf(500 to 1000, 1000 to 1000, 2000 to 2000, 3000 to 3000, 9000 to 1000)) {
             prefs.edit().putInt("pauseMs", saved).apply()
             check(SpeechOptions.read(prefs).pauseMs == expected)
@@ -65,6 +70,34 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
         override fun close() { closed = true }
     }
     val options = SpeechOptions(Voice.GIGA, MIXED, Editor.QWEN, Style.CLEAN, "", true, 1000)
+    // Expose each verified file to a separate test directory in turn. The worker must
+    // pick up Qwen on the next phrase without restarting the dictation session.
+    val folder = Files.createTempDirectory(context.cacheDir.toPath(), "model-arrival").toFile()
+    try {
+        val fixture = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir() = folder
+        }
+        fun expose(spec: ModelAsset) {
+            val original = ModelSlot(context.noBackupFilesDir, spec)
+            check(original.ready) { "Wait for ${spec.title} to finish downloading before the pipeline test" }
+            val destination = ModelSlot(folder, spec).file
+            destination.parentFile!!.mkdirs()
+            Files.createSymbolicLink(destination.toPath(), original.file.toPath())
+        }
+        expose(GIGA_MODEL)
+        PhraseWorker(fixture, options).use { worker ->
+            worker.warmUp()
+            val first = checkNotNull(worker.recognize(speech))
+            check(first.contains("завтра", true))
+            val phrase = Terms(Terms.examples).prepare(first, MIXED)
+            check(worker.edit(phrase) == null && "Qwen" in worker.fallbackNotice)
+            expose(QWEN_MODEL)
+            check(!worker.edit(phrase).isNullOrBlank())
+        }
+        results.putString("qwen_arrives_mid_session", "OK")
+    } finally {
+        folder.deleteRecursively()
+    }
     val button = withContext(Dispatchers.Main.immediate) {
         BubbleView(context, Appearance(Appearance.tones.first(), BubbleShape.CIRCLE, false, false)).apply {
             nextStyle = Style.CASUAL

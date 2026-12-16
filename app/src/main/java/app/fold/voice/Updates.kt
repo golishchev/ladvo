@@ -250,6 +250,7 @@ internal class Updates(context: Context) {
             approval = null
             prefs.edit { remove("session").remove("confirm").remove("message") }
             clearDownload()
+            ModelDownloads(app).ensure()
             if (enabled) scheduler.schedule(scheduleInfo(true))
             return
         }

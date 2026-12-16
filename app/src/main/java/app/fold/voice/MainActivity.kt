@@ -26,6 +26,8 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("options", MODE_PRIVATE) }
     private val ui by lazy { SettingsUi(this, prefs) }
     private val updates by lazy { Updates(this) }
+    private val downloads by lazy { ModelDownloads(this) }
+    private val modelProgress by lazy { ModelProgressView(this).apply { onRetry(downloads::retry) } }
     private lateinit var version: TextView
     private val key by lazy { OpenAiKey(this) }
     private val preview by lazy { FrameLayout(this) }
@@ -60,6 +62,7 @@ class MainActivity : Activity() {
             OpenAiAccess.chooseLocal(prefs, options.editor)
         }
         val first = ui.pane()
+        first.addView(modelProgress)
         val dictation = ui.section(first, "Диктовка")
         permissions = ui.choice(dictation, "Разрешения", action = ::openPermissions)
         bubble = ui.choice(dictation, "Плавающая кнопка", preview) { openPage(Page.BUBBLE) }
@@ -83,6 +86,15 @@ class MainActivity : Activity() {
         val models = ui.section(second, "Модели")
         editor = ui.choice(models, "Обработка текста") { chooseEditor() }
         credentials = ui.choice(models, "OpenAI · ключ и модель") { openPage(Page.CLOUD) }
+        val modelsReady = with(SettingsDesign(this)) {
+            label("Модели загружены", 14, muted).apply {
+                visibility = View.GONE
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.checkmark, 0, 0, 0)
+                compoundDrawablePadding = dp(6)
+                setPadding(dp(8), dp(10), dp(8), 0)
+            }
+        }
+        second.addView(modelsReady)
         version = ui.choice(ui.section(second, "Приложение"), "Обновления") { openPage(Page.UPDATES) }
         workspace = Workspace(this, ui.title, first, second).apply {
             setBackgroundColor(getColor(R.color.canvas))
@@ -90,6 +102,13 @@ class MainActivity : Activity() {
         setContentView(workspace)
         scope.launch { BubbleService.connection.collect { refreshBubble() } }
         scope.launch { updates.changes.collect { version.text = updates.summary() } }
+        scope.launch {
+            downloads.progress.collect { progress ->
+                modelProgress.update(progress)
+                modelsReady.visibility = if (modelProgress.ready) View.VISIBLE else View.GONE
+                guide?.showModelProgress(progress)
+            }
+        }
         refresh()
         val previous = state?.getString("settingsPage")
         val page = if (firstRun) Page.SETUP else Page.entries.firstOrNull { it.name == previous }
@@ -104,8 +123,9 @@ class MainActivity : Activity() {
                 val state = access()
                 val firstRun = page == Page.SETUP
                 if (firstRun && (state.ready || !state.showButton)) return
-                PermissionGuide(this, firstRun, accessibilityOpened, ::requestAccess)
-                    .also { guide = it }.show(state)
+                val pageGuide = PermissionGuide(this, firstRun, accessibilityOpened, downloads::retry, ::requestAccess)
+                guide = pageGuide
+                pageGuide.show(state).also { pageGuide.showModelProgress(modelProgress.current) }
             }
             Page.UPDATES -> showUpdates(updates)
             Page.BUBBLE -> showBubbleSettings(prefs, if (access().ready) null else ::openPermissions, ::refresh)
@@ -334,6 +354,7 @@ class MainActivity : Activity() {
             prefs.edit { remove("microphoneBlocked") }
         }
         updates.resume()
+        downloads.ensure()
         refresh()
     }
     override fun onStart() { super.onStart(); observation = workspace.observe(scope) }

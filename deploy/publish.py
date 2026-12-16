@@ -1,4 +1,4 @@
-"""Verify a signed Ladvo APK, stage the website, then atomically publish both via SSH."""
+"""Verify and publish a signed Ladvo APK and site, or seed the shared model files."""
 import argparse
 import json
 import os
@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from zipfile import ZipFile
 
-from activate import digest
+from activate import MODELS, SLIM_CODE, digest
 
 ROOT = Path(__file__).resolve().parents[1]
 CERTIFICATE = "f537bb1030910093e3b21ee08916ce25087ab5c77ed7fa511ca476dbf278ea41"
@@ -35,13 +35,24 @@ def inspect(apk):
     if (not package or "application-debuggable" in info or "application-label:'Ladvo'" not in info
             or "native-code: 'arm64-v8a'\n" not in info):
         raise ValueError("Invalid release build")
+    code = int(package[1])
+    check_assets(apk, code)
+    return code, package[2]
+
+
+def check_assets(apk, code):
+    required = {"assets/giga/preprocessor.onnx", "assets/giga/tokens.txt", "assets/giga/silero.onnx",
+                "lib/arm64-v8a/librech.so", "assets/licenses/models.txt"}
+    forbidden = {"assets/test.wav"}
+    weights = {model.asset for model in MODELS}
+    if code >= SLIM_CODE:
+        forbidden.update(weights)
+    else:
+        required.update(weights)
     with ZipFile(apk) as contents:
-        required = ["assets/giga/model.int8.onnx", "assets/giga/preprocessor.onnx",
-                    "assets/giga/tokens.txt", "assets/giga/silero.onnx", "assets/llm/editor.gguf",
-                    "lib/arm64-v8a/librech.so", "assets/licenses/models.txt"]
-        if "assets/test.wav" in contents.namelist() or not all(contents.getinfo(p).file_size for p in required):
+        names = set(contents.namelist())
+        if forbidden & names or not required <= names or not all(contents.getinfo(p).file_size for p in required):
             raise ValueError("Check model assets or debug fixtures")
-    return int(package[1]), package[2]
 
 
 def prepare(source, site, apk, code, version):
@@ -63,11 +74,40 @@ def prepare(source, site, apk, code, version):
     return meta
 
 
-def main():
+def publish(host, files, models=False):
+    ssh = ["ssh", "-o", "BatchMode=yes", host]
+    command = "cd /opt/ladvo && python3 -" + (" models" if models else "")
+    if files:
+        job = uuid.uuid4().hex
+        dest = "/opt/ladvo/incoming/" + job
+        run([*ssh, "mkdir -m700 " + dest], check=True)
+        for source, name in files:
+            run(["rsync", "-rt", "-e", "ssh -o BatchMode=yes", "--",
+                 source, f"{host}:{dest}/{name}"], check=True)
+        command += " " + job
+    with Path(__file__).with_name("activate.py").open("rb") as program:
+        run([*ssh, command], stdin=program, check=True)
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("apk", type=Path)
-    parser.add_argument("--host", help="SSH host alias. Without it only local checks run.")
-    args = parser.parse_args()
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("apk", type=Path, nargs="?")
+    source.add_argument("--seed-models", type=Path, nargs="*", metavar="FILE",
+                        help="Seed from published 0.7.3, or supply local GIGA QWEN files in that order.")
+    parser.add_argument("--host", help="SSH host alias. Without it only local APK checks run.")
+    args = parser.parse_args(argv)
+    if args.host is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]*", args.host):
+        parser.error("Invalid SSH host")
+    if args.seed_models is not None:
+        if not args.host or len(args.seed_models) not in (0, len(MODELS)):
+            parser.error("Use --seed-models [GIGA QWEN] --host HOST")
+        files = []
+        for model, path in zip(MODELS, args.seed_models):
+            model.check(path)
+            files.append((path.resolve(), model.filename))
+        publish(args.host, files, models=True)
+        return
     code, version = inspect(args.apk)
     if args.apk.name != f"ladvo-{version}-arm64.apk":
         parser.error("APK file name does not match its version")
@@ -75,19 +115,8 @@ def main():
         site = Path(scratch) / "site"
         metadata = prepare(ROOT / "site", site, args.apk, code, version)
         print(json.dumps(metadata), flush=True)
-        if not args.host:
-            return
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]*", args.host):
-            parser.error("Invalid SSH host")
-        job = uuid.uuid4().hex
-        dest = "/opt/ladvo/incoming/" + job
-        ssh = ["ssh", "-o", "BatchMode=yes", args.host]
-        run([*ssh, "mkdir -m700 " + dest], check=True)
-        transfer = ["rsync", "-rt", "-e", "ssh -o BatchMode=yes"]
-        run([*transfer, site, f"{args.host}:{dest}/"], check=True)
-        run([*transfer, args.apk, f"{args.host}:{dest}/release.apk"], check=True)
-        with Path(__file__).with_name("activate.py").open("rb") as program:
-            run([*ssh, "cd /opt/ladvo && python3 - " + job], stdin=program, check=True)
+        if args.host:
+            publish(args.host, [(site, ""), (args.apk.resolve(), "release.apk")])
 
 
 if __name__ == "__main__":
