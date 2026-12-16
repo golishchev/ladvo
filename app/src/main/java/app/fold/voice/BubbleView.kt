@@ -87,16 +87,6 @@ internal class BubbleView(context: Context, private val look: Appearance) : View
         return true
     }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    var nextStyle: Style? = null
-        set(value) {
-            if (field == value) return
-            field = value
-            stateDescription = value?.let { "На одну фразу · ${it.title}" }
-            invalidate()
-        }
-
-    fun takeStyle(): Style? = nextStyle.also { nextStyle = null }
-
     var recording = false
         set(value) { field = value; if (value && isAttachedToWindow) pulse.start() else pulse.cancel(); invalidate() }
     var processing = false
@@ -146,14 +136,6 @@ internal class BubbleView(context: Context, private val look: Appearance) : View
         }
         if (recording) {
             canvas.drawRoundRect(w - h * .66f, h * .35f, w - h * .36f, h * .65f, h * .06f, h * .06f, paint)
-        }
-        if (nextStyle != null) {
-            val centerX = w - h * .23f
-            val centerY = h * .22f
-            paint.color = look.tone
-            canvas.drawCircle(centerX, centerY, h * .12f, paint)
-            paint.color = Color.WHITE
-            canvas.drawCircle(centerX, centerY, h * .075f, paint)
         }
     }
 }

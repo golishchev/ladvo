@@ -82,6 +82,7 @@ class MainActivity : Activity() {
             recognition = ui.choice(it, "Распознавание речи") { chooseVoice() }
         }
         style = ui.choice(text, "Стиль и пунктуация") { openPage(Page.STYLES) }
+        style.observeStyle(prefs) { refreshStyle(SpeechOptions.read(prefs)) }
         terms = ui.choice(text, "Словарь") { openPage(Page.TERMS) }
         val models = ui.section(second, "Модели")
         editor = ui.choice(models, "Обработка текста") { chooseEditor() }
@@ -184,7 +185,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStyle(o: SpeechOptions) {
-        val styleName = if (o.editor == Editor.ORIGINAL) "Стиль выключен" else o.style.title
+        val styleName = if (o.editor == Editor.ORIGINAL) "${o.style.title} · без обработки" else o.style.title
         style.text = if (o.noPeriod) "$styleName · без точки" else styleName
     }
 

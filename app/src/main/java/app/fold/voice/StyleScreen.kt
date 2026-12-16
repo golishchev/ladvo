@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import androidx.core.view.isVisible
 
 internal fun Activity.showStyleScreen(onChanged: () -> Unit) =
     showStyleScreen(getSharedPreferences("options", Context.MODE_PRIVATE), onChanged)
@@ -45,17 +46,19 @@ internal fun Activity.showStyleScreen(prefs: SharedPreferences, onChanged: () ->
         root.addView(picker, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         fun editCustom() {
-            val prior = SpeechOptions.read(prefs).style.takeUnless { it == Style.CUSTOM } ?: Style.CLEAN
+            val initial = StyleSelection.read(prefs)
+            var prior = initial.style.takeUnless { it == Style.CUSTOM } ?: Style.CLEAN
             // Write both values atomically. An empty instruction can never reach the editor.
             fun update(value: String) {
+                val current = StyleSelection.read(prefs)
+                if (current.style != Style.CUSTOM) prior = current.style
                 val style = if (value.isEmpty()) prior else Style.CUSTOM
-                if (prefs.getString("custom", "") == value && prefs.getString("style", "") == style.name) return
-                prefs.edit().putString("custom", value).putString("style", style.name).apply()
+                if (current.custom == value && current.style == style) return
+                StyleSelection.select(prefs, style, value)
                 onChanged()
             }
-            val initial = prefs.getString("custom", "").orEmpty()
-            if (initial.isNotBlank()) update(initial.trim())
             picker.visibility = View.GONE
+            if (initial.custom.isNotBlank()) update(initial.custom.trim())
             header.titleLabel.text = Style.CUSTOM.title
             val field = EditText(dialog.context).apply {
                 hint = "Например, пиши коротко, обращайся на «вы» и сохраняй технические термины."
@@ -67,7 +70,7 @@ internal fun Activity.showStyleScreen(prefs: SharedPreferences, onChanged: () ->
                     InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                 setLineSpacing(dp(4).toFloat(), 1f)
-                setText(initial)
+                setText(initial.custom)
                 setSelection(length())
                 background = shape(surface, 18)
                 setPadding(dp(18), dp(16), dp(18), dp(16))
@@ -155,7 +158,7 @@ internal fun Activity.showStyleScreen(prefs: SharedPreferences, onChanged: () ->
                 row.setOnClickListener {
                     if (style == Style.CUSTOM) editCustom()
                     else {
-                        prefs.edit().putString("style", style.name).apply()
+                        StyleSelection.select(prefs, style)
                         onChanged()
                         dialog.dismiss()
                     }
@@ -174,6 +177,9 @@ internal fun Activity.showStyleScreen(prefs: SharedPreferences, onChanged: () ->
             picker.post { picker.scrollTo(0, offset) }
         }
         refreshStyles()
+        picker.observeStyle(prefs) {
+            if (picker.isVisible) refreshStyles()
+        }
         page(dialog, root)
         dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(0, ::back)
     }

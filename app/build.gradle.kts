@@ -18,8 +18,8 @@ android {
         applicationId = "app.fold.voice"
         minSdk = 34
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.7.4"
+        versionCode = 19
+        versionName = "0.7.5"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "app.fold.voice.LayoutProbe"
     }

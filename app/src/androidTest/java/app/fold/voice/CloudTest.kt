@@ -58,10 +58,18 @@ internal fun testCloud(context: Context, results: Bundle) = runBlocking {
         val prepared = Terms(Terms.examples).prepare("проверить гитхаб завтра", MIXED)
         check(prepared.text == phrase)
         PhraseWorker(context, options, lazyOf(cloud)).use { worker ->
-            expectedRules = instruction(Style.BUSINESS, "", MIXED)
-            check(worker.edit(prepared, Style.BUSINESS) == "Проверить GitHub завтра.")
-            expectedRules = rules
-            check(worker.edit(prepared) == "Проверить GitHub завтра.")
+            StyleSelection.select(prefs, Style.CUSTOM, "Сохрани названия.")
+            val queued = StyleSelection.read(prefs)
+            StyleSelection.select(prefs, Style.CUSTOM, "Пиши короче.")
+            val changed = StyleSelection.read(prefs)
+            StyleSelection.select(prefs, Style.BUSINESS)
+            for (snapshot in listOf(queued, changed, StyleSelection.read(prefs), StyleSelection.read(prefs))) {
+                expectedRules = instruction(snapshot.style, snapshot.custom, MIXED)
+                check(worker.edit(prepared, snapshot) == "Проверить GitHub завтра.")
+            }
+            check(queued.custom == "Сохрани названия." && changed.custom == "Пиши короче.")
+            check(OpenAiAccess.editor(prefs) == Editor.OPENAI && SpeechOptions.read(prefs).style == Style.BUSINESS)
+            results.putString("style_snapshot_per_phrase", "OK")
         }
         PhraseWorker(context, options.copy(editor = Editor.ORIGINAL), lazyOf(cloud)).use { worker ->
             check(worker.edit(prepared) == phrase)
@@ -77,7 +85,7 @@ internal fun testCloud(context: Context, results: Bundle) = runBlocking {
             check(attempts == 1)
             check(worker.edit(prepared) == null && attempts == 2)
         }
-        check(sent == 2)
+        check(sent == 4)
         results.putString("cloud_style_terms_and_fallback", "OK")
         OpenAiAccess.chooseLocal(prefs, Editor.ORIGINAL)
         check(SpeechOptions.read(prefs).editor == Editor.ORIGINAL)
@@ -93,7 +101,7 @@ internal fun testCloud(context: Context, results: Bundle) = runBlocking {
         OpenAiAccess.approve(prefs, "gpt-5.4-mini")
         storage.delete()
         blocked()
-        check(sent == 2)
+        check(sent == 4)
         check(runCatching { readResponse(response.put("status", "incomplete")) }.isFailure)
         check(runCatching { readResponse(JSONObject("""{"status":"completed","output":[]}""")) }.isFailure)
         results.putString("cloud_consent_and_payload", "OK")

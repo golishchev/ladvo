@@ -119,6 +119,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         icon = view
         view.visibility = View.INVISIBLE
         view.contentDescription = "Начать диктовку"
+        view.stateDescription = StyleSelection.read(prefs).style.title
         view.elevation = dp(3).toFloat()
         view.setOnClickListener { toggle(view) }
         view.setOnLongClickListener { showStyles(view, params); true }
@@ -178,23 +179,16 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         dismissStyles()
         fun active() = icon === view && !stopping && imeHeight > 0 && sameField()
         if (!active()) return
-        val options = SpeechOptions.read(prefs)
-        if (options.editor == Editor.ORIGINAL) {
-            warn("Для выбора стиля включите Qwen или OpenAI в настройках Ladvo")
-            return
-        }
         val theme = AppTheme.read(prefs)
         val context = ContextThemeWrapper(this, R.style.LadvoTheme)
         if (theme != AppTheme.SYSTEM)
             context.applyOverrideConfiguration(Configuration().apply { uiMode = theme.mode })
-        val menu = bubbleStyleMenu(context, view.nextStyle ?: options.style, options.custom.isNotBlank(),
-            pick = { style ->
-                dismissStyles()
-                if (active()) {
-                    view.nextStyle = style.takeUnless { it == options.style }
-                    val prefix = if (view.nextStyle == null) "Основной стиль" else "На одну фразу"
-                    Toast.makeText(this, "$prefix · ${style.title}", Toast.LENGTH_SHORT).show()
-                }
+        val menu = bubbleStyleMenu(context, prefs, canPick = ::active,
+            picked = { style ->
+                val message = if (OpenAiAccess.editor(prefs) == Editor.ORIGINAL)
+                    "Стиль сохранён. Для правки включите Qwen или OpenAI."
+                else style.title
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }, close = ::dismissStyles)
         val area = anchor.available(imeHeight)
         if (area.isEmpty) return
@@ -263,7 +257,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             var warned = false
             try {
                 current.run(options,
-                    nextStyle = { view.takeStyle() ?: options.style },
+                    currentStyle = { StyleSelection.read(prefs) },
                     onReady = {
                         view.processing = stopping
                         if (!stopping && session === current && sameField()) feedback.start()
@@ -318,7 +312,6 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private fun cancel(signal: Boolean = true) {
         dismissStyles()
         icon?.cancelGesture()
-        icon?.nextStyle = null
         stopping = false
         if (session == null) return
         // A user hiding the keyboard ends dictation before the overlay detaches.
@@ -343,6 +336,10 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         icon = null
     }
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        if (key == StyleSelection.STYLE || key == StyleSelection.CUSTOM) {
+            dismissStyles()
+            icon?.stateDescription = StyleSelection.read(prefs).style.title
+        }
         if (key in listOf("left", "large", "round", Appearance.SHAPE, "bubbleColor", "bubbleEnabled"))
             begin(inputMethod?.currentInputEditorInfo)
     }

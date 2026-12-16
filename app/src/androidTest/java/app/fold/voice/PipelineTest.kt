@@ -3,9 +3,7 @@ package app.fold.voice
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Bundle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -98,29 +96,32 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
     } finally {
         folder.deleteRecursively()
     }
-    val button = withContext(Dispatchers.Main.immediate) {
-        BubbleView(context, Appearance(Appearance.tones.first(), BubbleShape.CIRCLE, false, false)).apply {
-            nextStyle = Style.CASUAL
-        }
-    }
+    val file = "pipeline-style-${UUID.randomUUID()}"
+    val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
     var count = 0
     var fallbacks = 0
     var startCount = 0
     var stopCount = 0
     val styles = mutableListOf<Style>()
-    SpeechSession(context, { stream }).run(options, { startCount++ }, {}, { raw, result ->
-        check(raw.contains("завтра", true))
-        check(result.isNotBlank() && !result.endsWith('.'))
-        results.putString("synthetic_${++count}", result)
-    }, { fallbacks++ }, { error(it) }, {
-        check(stream.closed)
-        stopCount++
-    }, nextStyle = {
-        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
-        (button.takeStyle() ?: options.style).also(styles::add)
-    })
-    check(styles == listOf(Style.CASUAL, Style.CLEAN))
-    results.putString("single_phrase_style", "OK")
+    try {
+        SpeechSession(context, { stream }).run(options, {
+            startCount++
+            StyleSelection.select(prefs, Style.CASUAL)
+        }, {}, { raw, result ->
+            check(raw.contains("завтра", true))
+            check(result.isNotBlank() && !result.endsWith('.'))
+            results.putString("synthetic_${++count}", result)
+        }, { fallbacks++ }, { error(it) }, {
+            check(stream.closed)
+            stopCount++
+        }, currentStyle = {
+            check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+            StyleSelection.read(prefs).also { styles.add(it.style) }
+        })
+        check(styles == listOf(Style.CASUAL, Style.CASUAL))
+        check(SpeechOptions.read(prefs).style == Style.CASUAL)
+        results.putString("persistent_phrase_style", "OK")
+    } finally { context.deleteSharedPreferences(file) }
     check(startCount == 1 && stopCount == 1)
     results.putString("capture_lifecycle", "OK")
     check(count == 2)

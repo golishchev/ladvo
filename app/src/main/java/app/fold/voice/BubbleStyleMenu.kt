@@ -1,6 +1,7 @@
 package app.fold.voice
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
@@ -33,8 +34,9 @@ internal fun styleMenuBounds(area: Rect, bubble: Rect, width: Int, height: Int, 
 }
 
 internal fun bubbleStyleMenu(
-    context: Context, current: Style, custom: Boolean, pick: (Style) -> Unit, close: () -> Unit
+    context: Context, prefs: SharedPreferences, canPick: () -> Boolean, picked: (Style) -> Unit, close: () -> Unit
 ): ScrollView {
+    val current = StyleSelection.read(prefs)
     val menu = object : ScrollView(context) {
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return super.dispatchTouchEvent(event)
@@ -49,7 +51,7 @@ internal fun bubbleStyleMenu(
             clipToOutline = true
             val list = column().apply { setPadding(dp(6), dp(2), dp(6), dp(6)) }
             val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-            header.addView(label("Стиль на одну фразу", 15, muted).apply {
+            header.addView(label("Стиль диктовки", 15, muted).apply {
                 isAccessibilityHeading = true
                 typeface = medium
                 setPadding(dp(12), dp(8), 0, dp(8))
@@ -62,11 +64,11 @@ internal fun bubbleStyleMenu(
             }, dp(48), dp(48))
             list.addView(header, MATCH_PARENT, WRAP_CONTENT)
             for (style in STYLE_ORDER) {
-                if (style == Style.CUSTOM && !custom) continue
+                if (style == Style.CUSTOM && current.custom.isBlank()) continue
                 list.addView(label(style.title).apply {
                     minHeight = dp(48)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
-                    isSelected = style == current
+                    isSelected = style == current.style
                     if (isSelected) {
                         background = shape(soft, 12)
                         typeface = medium
@@ -77,7 +79,10 @@ internal fun bubbleStyleMenu(
                         }
                     }
                     foreground = ripple(12)
-                    setOnClickListener { pick(style) }
+                    setOnClickListener {
+                        close()
+                        if (canPick() && StyleSelection.select(prefs, style)) picked(style)
+                    }
                 }, MATCH_PARENT, WRAP_CONTENT)
             }
             addView(list, MATCH_PARENT, WRAP_CONTENT)

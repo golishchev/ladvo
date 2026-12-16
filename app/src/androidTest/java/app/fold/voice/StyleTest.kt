@@ -84,7 +84,22 @@ internal fun testStyleEdits(screen: Activity, results: Bundle) {
                 .filterIsInstance<TextView>().single { it.text.toString() == Style.CUSTOM.title }
             (title.parent.parent as View).performClick()
             check(read().style == Style.CUSTOM && read().custom == custom)
+            val root = reopened.requireViewById<ViewGroup>(android.R.id.content)
+            val activeField = descendants(root).filterIsInstance<EditText>().single()
+            StyleSelection.select(prefs, Style.CASUAL)
+            check(descendants(root).filterIsInstance<EditText>().single() === activeField)
+            check(activeField.text.toString() == custom && read().style == Style.CASUAL)
+            activeField.setText("Коротко")
+            check(read().style == Style.CUSTOM)
+            activeField.setText("")
+            check(read().style == Style.CASUAL && read().custom.isBlank())
+            results.putString("style_during_custom_edit", "OK")
         } finally { reopened.dismiss() }
+        for (invalid in listOf("CUSTOM", "UNKNOWN")) {
+            prefs.edit().putString("style", invalid).putString("custom", "  ").apply()
+            check(read().style == Style.CLEAN)
+        }
+        results.putString("style_invalid_saved_choice", "OK")
         results.putString("style_immediate_and_back", "OK")
     } finally {
         dialog.dismiss()
