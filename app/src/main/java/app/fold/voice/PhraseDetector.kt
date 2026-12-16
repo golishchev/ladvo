@@ -21,7 +21,7 @@ internal class PhraseDetector(context: Context, pauseMs: Int) : AutoCloseable {
             .order(ByteOrder.nativeOrder()).asFloatBuffer()
     }
 
-    init { require(pauseMs == 500 || pauseMs == 1000 || pauseMs == 2000) }
+    init { require(pauseMs in PAUSES) }
     private val pause = pauseMs * 16
     private val audio = FloatArray(MAX)
     private var length = 0

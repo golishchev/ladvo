@@ -37,7 +37,7 @@ Caddy получит сертификаты для обоих имён. До п�
 
 ```sh
 ./scripts/sign-release.sh "$KEY_DIRECTORY"
-apk="dist/ladvo-0.7.2-arm64.apk"
+apk="dist/ladvo-0.7.3-arm64.apk"
 python3 deploy/publish.py "$apk"
 python3 -m unittest discover -s deploy
 ```
@@ -48,7 +48,7 @@ python3 -m unittest discover -s deploy
 python3 deploy/publish.py "$apk" --host "$SSH_HOST"
 curl -fsS https://ladvo.ru/updates.json
 curl -fsSI https://ladvo.ru/download/ladvo.apk
-curl -fsSI https://ladvo.ru/releases/ladvo-0.7.2-arm64.apk
+curl -fsSI https://ladvo.ru/releases/ladvo-0.7.3-arm64.apk
 ```
 
 5. Сопоставьте версию с тегом Git. Прикрепите публичный APK и соседний файл `.sha256` к соответствующему GitHub Release. Никогда не загружайте весь локальный каталог `dist`.

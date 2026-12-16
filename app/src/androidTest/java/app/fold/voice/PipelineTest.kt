@@ -2,9 +2,27 @@ package app.fold.voice
 
 import android.content.Context
 import android.os.Bundle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.UUID
+
+internal fun testPauseOptions(context: Context, results: Bundle) {
+    val name = "pauses-${UUID.randomUUID()}"
+    val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    try {
+        check(SpeechOptions.read(prefs).pauseMs == 1000)
+        for ((saved, expected) in mapOf(500 to 1000, 1000 to 1000, 2000 to 2000, 3000 to 3000, 9000 to 1000)) {
+            prefs.edit().putInt("pauseMs", saved).apply()
+            check(SpeechOptions.read(prefs).pauseMs == expected)
+        }
+        results.putString("pause_preferences", "OK")
+    } finally {
+        context.deleteSharedPreferences(name)
+    }
+}
 
 /** Real offline ASR, language detection, endpointing, and LLM on bundled synthetic speech. */
 internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
@@ -14,12 +32,13 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
     val pcm = ByteBuffer.wrap(wav, start, wav.size - start).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
     val speech = FloatArray(pcm.remaining()) { pcm.get() / 32768f }
     // Feed identical samples and measure endpoint positions, independent of CPU speed.
+    check(PAUSES.keys.toList() == listOf(1000, 2000, 3000))
     val endings = PAUSES.keys.map { pause ->
         PhraseDetector(context, pause).use { detector ->
             val frame = FloatArray(512)
             var boundary = 0
             var offset = 0
-            while (offset < speech.size + 40000) {
+            while (offset < speech.size + 64000) {
                 frame.fill(0f)
                 if (offset < speech.size)
                     speech.copyInto(frame, 0, offset, minOf(speech.size, offset + frame.size))
@@ -30,8 +49,7 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
             boundary
         }
     }
-    check(kotlin.math.abs(endings[1] - endings[0] - 500) <= 32)
-    check(kotlin.math.abs(endings[2] - endings[1] - 1000) <= 32)
+    check(endings.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a - 1000) <= 32 })
     results.putString("pause_endpoints_ms", endings.joinToString())
     val audio = speech + FloatArray(24000) + speech
     val stream = object : PcmStream {
@@ -47,10 +65,16 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
         override fun close() { closed = true }
     }
     val options = SpeechOptions(Voice.GIGA, MIXED, Editor.QWEN, Style.CLEAN, "", true, 1000)
+    val button = withContext(Dispatchers.Main.immediate) {
+        BubbleView(context, Appearance(Appearance.tones.first(), BubbleShape.CIRCLE, false, false)).apply {
+            nextStyle = Style.CASUAL
+        }
+    }
     var count = 0
     var fallbacks = 0
     var startCount = 0
     var stopCount = 0
+    val styles = mutableListOf<Style>()
     SpeechSession(context, { stream }).run(options, { startCount++ }, {}, { raw, result ->
         check(raw.contains("завтра", true))
         check(result.isNotBlank() && !result.endsWith('.'))
@@ -58,7 +82,12 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
     }, { fallbacks++ }, { error(it) }, {
         check(stream.closed)
         stopCount++
+    }, nextStyle = {
+        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+        (button.takeStyle() ?: options.style).also(styles::add)
     })
+    check(styles == listOf(Style.CASUAL, Style.CLEAN))
+    results.putString("single_phrase_style", "OK")
     check(startCount == 1 && stopCount == 1)
     results.putString("capture_lifecycle", "OK")
     check(count == 2)

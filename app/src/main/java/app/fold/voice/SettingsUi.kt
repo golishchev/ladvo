@@ -183,7 +183,7 @@ internal class SettingsUi(private val host: Activity, private val prefs: SharedP
         }
         section.addView(label("Длина паузы").apply { typeface = medium; setPadding(dp(2), 0, 0, dp(10)) })
         val names = PAUSES.map { (ms, name) ->
-            val seconds = if (ms == 500) "0,5 с" else "${ms / 1000} с"
+            val seconds = "${ms / 1000} с"
             SpannableString("$seconds\n$name").apply {
                 setSpan(RelativeSizeSpan(.77f), seconds.length + 1, length, SPAN_EXCLUSIVE_EXCLUSIVE)
             }

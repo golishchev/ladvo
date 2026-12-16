@@ -86,6 +86,7 @@ class LayoutProbe : Instrumentation() {
                 val radios = widgets.filterIsInstance<RadioButton>()
                 val pause = radios.filter { '\n' in it.text }
                 check(pause.size == 3 && pause.count { it.isChecked } == 1)
+                check(pause.map { it.text.toString().substringBefore('\n') } == listOf("1 с", "2 с", "3 с"))
                 val theme = radios - pause.toSet()
                 check(theme.map { it.text.toString() } == AppTheme.entries.map { it.title })
                 val prefs = screen.getSharedPreferences("options", android.content.Context.MODE_PRIVATE)
@@ -104,6 +105,7 @@ class LayoutProbe : Instrumentation() {
                 check(action.resolveActivity(targetContext.packageManager) == null)
                 results.putString("settings_only", "OK")
                 testCaptureFeedback(targetContext, results)
+                testPauseOptions(targetContext, results)
                 testStyles(results)
                 testStyleEdits(screen, results)
                 testModelCatalog(results)
@@ -112,6 +114,7 @@ class LayoutProbe : Instrumentation() {
                 testUpdates(screen, results)
                 testPermissionGuide(screen, results)
                 testBubbleSettings(screen, results)
+                testBubbleStyles(screen, results)
                 val bar = screen.settingsHeader("Словарь", {})
                 check(bar.getChildAt(0) == bar.backButton && bar.backButton.contentDescription == "Назад")
                 check(bar.backButton.drawable != null && bar.titleLabel.text == "Словарь")

@@ -122,10 +122,10 @@ internal class PhraseWorker(
         return null
     }
 
-    suspend fun edit(phrase: Terms.Prepared): String? {
+    suspend fun edit(phrase: Terms.Prepared, style: Style = options.style): String? {
         val raw = phrase.text
         if (options.editor == Editor.ORIGINAL) return raw
-        val rules = instruction(options.style, options.custom, options.language)
+        val rules = instruction(style, options.custom, options.language)
         // A paid request must not be retried implicitly.
         repeat(if (options.editor == Editor.OPENAI) 1 else 2) { pass ->
             val prompt = if (pass == 0) rules else
@@ -159,6 +159,8 @@ internal class SpeechSession(
     private val input: () -> PcmStream = { Microphone() },
     private val onLevel: (Int) -> Unit = {}
 ) {
+    private data class CapturedPhrase(val audio: FloatArray, val style: Style)
+
     private val app = context.applicationContext
     @Volatile private var stopping = false
 
@@ -171,20 +173,25 @@ internal class SpeechSession(
         onPhrase: (raw: String, edited: String) -> Unit,
         onFallback: (String) -> Unit,
         onRejected: (String) -> Unit = {},
-        onCaptureStopped: () -> Unit = {}
+        onCaptureStopped: () -> Unit = {},
+        nextStyle: () -> Style = { options.style }
     ) = coroutineScope {
-        val phrases = Channel<FloatArray>(12)
+        val phrases = Channel<CapturedPhrase>(12)
+        // Bind the style at the pause (also on Stop), before recognition can lag behind typing.
+        suspend fun enqueue(audio: FloatArray) = withContext(Dispatchers.Main.immediate) {
+            check(phrases.trySend(CapturedPhrase(audio, nextStyle())).isSuccess) { "Очередь фраз заполнена" }
+        }
         val levels = Channel<Int>(Channel.CONFLATED)
         launch(Dispatchers.Main.immediate) { for (level in levels) onLevel(level) }
         val processor = launch(Dispatchers.Default) {
             PhraseWorker(app, options).use { worker ->
                 val terms = Terms.read(app.getSharedPreferences("options", Context.MODE_PRIVATE))
                 worker.warmUp()
-                for (audio in phrases) {
+                for ((audio, style) in phrases) {
                     withContext(Dispatchers.Main.immediate) { onProcessing(true) }
                     val raw = worker.recognize(audio)
                     val prepared = raw?.let { terms.prepare(it, options.language) }
-                    val edited = prepared?.let { worker.edit(it) }
+                    val edited = prepared?.let { worker.edit(it, style) }
                     withContext(Dispatchers.Main.immediate) {
                         if (raw == null || prepared == null) onRejected("Не удалось распознать фразу на выбранных языках")
                         else {
@@ -209,10 +216,10 @@ internal class SpeechSession(
                                 val peak = frame.maxOf { kotlin.math.abs(it) }
                                 levels.trySend((peak * 300).toInt())
                             }
-                            vad.accept(frame)?.let { check(phrases.trySend(it).isSuccess) { "Очередь фраз заполнена" } }
+                            vad.accept(frame)?.let { enqueue(it) }
                         }
                         ensureActive()
-                        vad.flush()?.let { check(phrases.trySend(it).isSuccess) { "Очередь фраз заполнена" } }
+                        vad.flush()?.let { enqueue(it) }
                     }
                 }
             }

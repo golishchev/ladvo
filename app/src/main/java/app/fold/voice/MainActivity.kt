@@ -18,7 +18,7 @@ import kotlinx.coroutines.*
 
 /** Settings only. Dictation always belongs to the keyboard overlay. */
 class MainActivity : Activity() {
-    private enum class Page { PERMISSIONS, BUBBLE, STYLES, TERMS, CLOUD, ACTIVATE_CLOUD, UPDATES }
+    private enum class Page { SETUP, PERMISSIONS, BUBBLE, STYLES, TERMS, CLOUD, ACTIVATE_CLOUD, UPDATES }
     private var panel: Pair<Page, Dialog>? = null
     private var guide: PermissionGuide? = null
     private val windows = mutableSetOf<Dialog>()
@@ -53,6 +53,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        val firstRun = state == null && shouldStartSetup(prefs, access())
         val options = SpeechOptions.read(prefs)
         // Old manual editors were never available on the floating keyboard button.
         if (prefs.getString("editor", null) != options.editor.name) {
@@ -91,14 +92,21 @@ class MainActivity : Activity() {
         scope.launch { updates.changes.collect { version.text = updates.summary() } }
         refresh()
         val previous = state?.getString("settingsPage")
-        Page.entries.firstOrNull { it.name == previous }?.let(::openPage)
+        val page = if (firstRun) Page.SETUP else Page.entries.firstOrNull { it.name == previous }
+        if (page != null) openPage(page, state?.getBoolean("accessibilityOpened") == true)
     }
 
     private fun openPermissions() = openPage(Page.PERMISSIONS)
 
-    private fun openPage(page: Page) {
+    private fun openPage(page: Page, accessibilityOpened: Boolean = false) {
         val dialog = when (page) {
-            Page.PERMISSIONS -> PermissionGuide(this, ::requestAccess).also { guide = it }.show(access())
+            Page.SETUP, Page.PERMISSIONS -> {
+                val state = access()
+                val firstRun = page == Page.SETUP
+                if (firstRun && (state.ready || !state.showButton)) return
+                PermissionGuide(this, firstRun, accessibilityOpened, ::requestAccess)
+                    .also { guide = it }.show(state)
+            }
             Page.UPDATES -> showUpdates(updates)
             Page.BUBBLE -> showBubbleSettings(prefs, if (access().ready) null else ::openPermissions, ::refresh)
             Page.STYLES -> showStyleScreen { refreshStyle(SpeechOptions.read(prefs)) }
@@ -334,6 +342,7 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
         // Restore only the page. Valid edits are already stored. Never serialize fields or API keys.
         panel?.takeIf { it.second.isShowing }?.let { outState.putString("settingsPage", it.first.name) }
+        if (guide?.accessibilityOpened == true) outState.putBoolean("accessibilityOpened", true)
     }
     override fun onDestroy() {
         scope.cancel()

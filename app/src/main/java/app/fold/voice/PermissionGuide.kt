@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -16,7 +17,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
-import androidx.core.view.children
 import androidx.core.view.doOnLayout
 import androidx.core.view.isNotEmpty
 
@@ -57,12 +57,16 @@ internal data class DictationAccess(
     }
 }
 
+// Earlier releases initialized "editor" on the first launch. Check before MainActivity migrates it.
+internal fun shouldStartSetup(prefs: SharedPreferences, state: DictationAccess) =
+    !prefs.contains("editor") && state.showButton && (!state.microphone || state.service == ServiceStatus.INACTIVE)
+
 internal fun servicePath(manufacturer: String, brand: String): String {
     val device = listOf(manufacturer.lowercase(), brand.lowercase())
     return when {
         device.any { it == "xiaomi" || it == "redmi" || it == "poco" } ->
             "Откройте «Скачанные приложения» → Ladvo. Если видите Ladvo сразу, нажмите на название."
-        "samsung" in device -> "Откройте «Установленные приложения» → Ladvo."
+        "samsung" in device -> "Откройте «Установленные приложения» или «Установленные службы» → Ladvo."
         else -> "Выберите Ladvo в списке служб или в разделе «Скачанные приложения»."
     }
 }
@@ -91,26 +95,44 @@ internal fun Activity.openPermissionSettings(action: PermissionAction) {
 /** The guide stays open across system dialogs. Only the two steps change on return. */
 internal class PermissionGuide(
     private val host: Activity,
+    private val firstRun: Boolean = false,
+    accessibilityOpened: Boolean = false,
     private val request: (PermissionAction) -> Unit
 ) {
+    var accessibilityOpened = accessibilityOpened
+        private set
     val dialog = Dialog(host, R.style.LadvoTheme)
     private val ui = SettingsDesign(dialog.context)
     private val scroll = ScrollView(dialog.context)
+    private val progress = ui.heading("")
     private val steps = ui.group()
+    private val helpHeading = ui.heading("Помощь")
+    private val help = ui.group()
     private var previous: DictationAccess? = null
     private var closeAnswer: (() -> Unit)? = null
 
     fun show(state: DictationAccess): Dialog = with(ui) {
         val root = column()
-        root.addView(host.settingsHeader("Разрешения", dialog::dismiss))
+        val title = if (firstRun) "Настройка Ladvo" else "Разрешения"
+        root.addView(host.settingsHeader(title, dialog::dismiss))
         val body = column().apply { setPadding(0, dp(6), 0, dp(20)) }
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         steps.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        body.addView(progress)
         body.addView(steps)
-        update(state)
-        body.addView(heading("Помощь"))
-        val help = group()
+        if (firstRun) {
+            body.addView(command("Позже").apply {
+                gravity = Gravity.CENTER
+                background = ripple(12)
+                isFocusable = true
+                setOnClickListener { dialog.dismiss() }
+            })
+            body.addView(paragraph("Продолжить можно в разделе «Разрешения».").apply {
+                gravity = Gravity.CENTER
+            })
+        }
+        body.addView(helpHeading)
         body.addView(help)
         fun question(title: String, answer: String, action: PermissionAction? = null) {
             if (help.isNotEmpty()) addDivider(help)
@@ -125,14 +147,7 @@ internal class PermissionGuide(
                 else addView(command(action.title).apply {
                     background = ripple(0)
                     isFocusable = true
-                    setOnClickListener {
-                        if (action == PermissionAction.APP_INFO) {
-                            // After clearing a restriction the user must still enable the service.
-                            closeAnswer?.invoke()
-                            scroll.scrollTo(0, steps.children.firstOrNull { it.isClickable }?.top ?: 0)
-                        }
-                        request(action)
-                    }
+                    setOnClickListener { perform(action) }
                 })
             }
             help.addView(LinearLayout(dialog.context).apply {
@@ -175,18 +190,28 @@ internal class PermissionGuide(
                 "Если есть вкладки, выберите «Общие». Откройте «Скачанные приложения» → Ladvo " +
                 "или выберите Ladvo в списке служб.",
             PermissionAction.ACCESSIBILITY)
-        question("Android блокирует включение?",
-            "Если строка Ladvo серая, нажмите на неё один раз. Закройте предупреждение об ограниченном доступе.\n\n" +
-                "Продолжайте, только если доверяете разработчику и источнику APK. В сведениях о Ladvo выберите " +
-                "⋮ → «Разрешить доступ к настройкам». Вернитесь сюда и снова нажмите «Служба Ladvo».",
-            PermissionAction.APP_INFO)
         question("Почему Android просит полный доступ?",
             "Android предупреждает о возможностях службы. Ladvo использует её для кнопки и вставки текста. " +
                 "Чтобы расставить пробелы, приложение запрашивает по одному символу с каждой стороны курсора " +
                 "или выделения. Доступ к дереву элементов экрана отключён. " +
                 "На маленьком экране прокрутите предупреждение, чтобы увидеть варианты ответа.")
+        update(state)
         page(dialog, root)
         dialog
+    }
+
+    private fun perform(action: PermissionAction) {
+        val enabling = action == PermissionAction.ACCESSIBILITY && previous?.service == ServiceStatus.INACTIVE
+        if (enabling) {
+            accessibilityOpened = true
+            // Rebuild on return even if Android left both permissions unchanged.
+            previous = null
+        }
+        if (enabling || action == PermissionAction.APP_INFO) {
+            closeAnswer?.invoke()
+            scroll.scrollTo(0, 0)
+        }
+        request(action)
     }
 
     private fun paragraph(copy: String) = with(ui) {
@@ -206,54 +231,85 @@ internal class PermissionGuide(
 
     fun update(state: DictationAccess) = with(ui) {
         if (state == previous) return@with
-        if (state.ready && previous?.ready == false) {
+        if (firstRun && state.ready) {
+            dialog.dismiss()
+            return@with
+        }
+        if (previous?.microphone != state.microphone || state.ready && previous?.ready == false) {
             closeAnswer?.invoke()
             scroll.scrollTo(0, 0)
         }
         previous = state
+        progress.visibility = if (state.ready) View.GONE else View.VISIBLE
+        progress.text = if (state.microphone) "Шаг 2 из 2" else "Шаг 1 из 2"
+        helpHeading.visibility = if (state.microphone) View.VISIBLE else View.GONE
+        help.visibility = helpHeading.visibility
         steps.removeAllViews()
-        fun step(title: String, copy: String, complete: Boolean, action: PermissionAction) {
+        fun step(title: String, copy: String, action: PermissionAction? = null,
+                 button: String? = null, primary: Boolean = false) {
             if (steps.isNotEmpty()) addDivider(steps)
             steps.addView(column().apply {
                 addView(label(title, 17, ink, true).apply {
                     isAccessibilityHeading = true
                     setPadding(dp(16), dp(16), dp(16), dp(6))
-                    if (complete) {
+                    if (action == null) {
                         setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.checkmark, 0)
                         stateDescription = "Готово"
                     }
                 })
                 addView(paragraph(copy))
-                if (complete) setPadding(0, 0, 0, dp(12))
+                if (action == null) setPadding(0, 0, 0, dp(12))
                 else {
-                    addView(command(action.title))
-                    background = ripple(0)
-                    isFocusable = true
-                    setOnClickListener { request(action) }
+                    val control = command(button ?: action.title).apply {
+                        background = ripple(0)
+                        isFocusable = true
+                        setOnClickListener { perform(action) }
+                    }
+                    val params = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                    if (primary) {
+                        control.gravity = Gravity.CENTER
+                        control.setTextColor(onFill)
+                        control.background = shape(fill, 12)
+                        control.foreground = ripple(12)
+                        params.setMargins(dp(16), dp(8), dp(16), dp(16))
+                    }
+                    addView(control, params)
                 }
             })
         }
-        val manual = !state.microphone && state.microphoneBlocked
-        val mic = when {
-            manual -> "Откройте «Разрешения» → «Микрофон» и разрешите доступ при использовании приложения."
-            state.microphone -> "Запись начинается по нажатию на кнопку над клавиатурой."
-            else -> "Выберите «При использовании приложения». Запись начнётся только по нажатию на кнопку диктовки."
+        if (!state.microphone) {
+            if (state.microphoneBlocked) step("Микрофон",
+                "Откройте «Разрешения» → «Микрофон» и разрешите доступ при использовании приложения.",
+                PermissionAction.APP_INFO, primary = true)
+            else step("Микрофон",
+                "Выберите «При использовании приложения». Запись начнётся только по нажатию на кнопку диктовки.",
+                PermissionAction.MICROPHONE, primary = true)
+            return@with
         }
-        step("Микрофон", mic, state.microphone,
-            if (manual) PermissionAction.APP_INFO else PermissionAction.MICROPHONE)
-        val purpose = "Показывает кнопку над клавиатурой и вставляет текст в активное поле."
-        val service = when (state.service) {
-            ServiceStatus.CONNECTED -> purpose
-            ServiceStatus.WAITING -> "Служба включена, но ещё не подключилась. Подождите несколько секунд. " +
-                "Если ничего не изменилось, выключите и снова включите основной переключатель Ladvo."
-            ServiceStatus.INACTIVE -> purpose + "\n\n" + servicePath(Build.MANUFACTURER, Build.BRAND) +
-                " Включите основной переключатель. «Быстрый запуск» оставьте выключенным."
+        if (state.ready) step("Микрофон", "Запись начинается по нажатию на кнопку над клавиатурой.")
+        val purpose = "Служба показывает кнопку над клавиатурой и вставляет текст в активное поле."
+        when (state.service) {
+            ServiceStatus.CONNECTED -> step("Служба Ladvo", purpose)
+            ServiceStatus.WAITING -> step("Служба Ladvo",
+                "Служба включена, но ещё не подключилась. Подождите несколько секунд. " +
+                    "Если ничего не изменилось, выключите и снова включите основной переключатель Ladvo.",
+                PermissionAction.ACCESSIBILITY, primary = true)
+            ServiceStatus.INACTIVE -> step("Служба Ladvo",
+                purpose + "\n\n" + servicePath(Build.MANUFACTURER, Build.BRAND) +
+                    " Включите основной переключатель. «Быстрый запуск» не нужен.",
+                PermissionAction.ACCESSIBILITY, "Включить диктовку", primary = true)
         }
-        step("Служба Ladvo", service, state.service == ServiceStatus.CONNECTED, PermissionAction.ACCESSIBILITY)
+        if (state.service == ServiceStatus.INACTIVE && (!firstRun || accessibilityOpened)) {
+            step("Ladvo выделена серым?",
+                "Нажмите на серую строку и закройте предупреждение. Только если доверяете разработчику " +
+                    "и источнику APK, в сведениях о Ladvo выберите ⋮ → «Разрешить доступ к настройкам». " +
+                    "Вернитесь сюда и снова нажмите «Включить диктовку».",
+                PermissionAction.APP_INFO)
+        }
         if (state.ready) {
             if (!state.showButton) {
                 step("Кнопка выключена", "Разрешения выданы. Осталось включить кнопку в Ladvo.",
-                    false, PermissionAction.ENABLE_BUTTON)
+                    PermissionAction.ENABLE_BUTTON)
             } else {
                 addDivider(steps)
                 steps.addView(paragraph("Откройте чат или заметку и коснитесь поля ввода. " +

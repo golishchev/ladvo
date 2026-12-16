@@ -2,10 +2,13 @@ package app.fold.voice
 
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import java.util.UUID
 
 internal fun testPermissionGuide(screen: Activity, results: Bundle) {
     val component = ComponentName(screen, BubbleService::class.java)
@@ -21,14 +24,30 @@ internal fun testPermissionGuide(screen: Activity, results: Bundle) {
     val xiaomi = servicePath("Xiaomi", "Xiaomi")
     check("Скачанные приложения" in xiaomi)
     check(servicePath("other", "POCO") == xiaomi && servicePath("REDMI", "") == xiaomi)
-    check("Установленные приложения" in servicePath("samsung", "samsung"))
+    val samsung = servicePath("Samsung", "samsung")
+    check("Установленные приложения" in samsung && "Установленные службы" in samsung)
+    check(servicePath("other", "SAMSUNG") == samsung)
     check("Ladvo" in servicePath("other", "android"))
 
     // No microphone prompt, network request or system setting change during instrumentation.
     val actions = mutableListOf<PermissionAction>()
-    val guide = PermissionGuide(screen) { actions.add(it) }
     val initial = DictationAccess(false, ServiceStatus.INACTIVE, showButton = true, microphoneBlocked = false)
-    val dialog = guide.show(initial)
+    val mic = initial.copy(microphone = true)
+    val pending = mic.copy(service = ServiceStatus.WAITING)
+    val ready = mic.copy(service = ServiceStatus.CONNECTED)
+    val file = "setup-test-${UUID.randomUUID()}"
+    val prefs = screen.getSharedPreferences(file, Context.MODE_PRIVATE)
+    try {
+        check(shouldStartSetup(prefs, initial) && shouldStartSetup(prefs, mic))
+        check(!shouldStartSetup(prefs, ready) && !shouldStartSetup(prefs, pending))
+        check(!shouldStartSetup(prefs, initial.copy(showButton = false)))
+        OpenAiAccess.chooseLocal(prefs, Editor.QWEN)
+        check(!shouldStartSetup(prefs, initial))
+    } finally {
+        screen.deleteSharedPreferences(file)
+    }
+    var guide = PermissionGuide(screen, firstRun = true) { actions.add(it) }
+    var dialog = guide.show(initial)
     try {
         fun texts(view: View = dialog.window!!.decorView): List<TextView> = when {
             view.visibility != View.VISIBLE -> emptyList()
@@ -41,33 +60,84 @@ internal fun testPermissionGuide(screen: Activity, results: Bundle) {
             val row = generateSequence<View>(label(text)) { it.parent as? View }.first { it.isClickable }
             check(row.performClick())
         }
+        fun checkButton(title: String) {
+            val button = label(title)
+            val size = 48 * screen.resources.displayMetrics.density
+            check(button.isClickable && button.width >= size && button.height >= size) { title }
+        }
         val card = label("Микрофон").parent.parent as View
-        checkPageWidth(screen, dialog, card)
+        checkPageWidth(screen, dialog, card) {
+            checkButton("Разрешить микрофон")
+            checkButton("Позже")
+        }
         check(!initial.ready && actions.isEmpty())
-        check(texts().any { "Быстрый запуск" in it.text })
-        click("Микрофон")
-        click("Служба Ladvo")
-        check(actions == listOf(PermissionAction.MICROPHONE, PermissionAction.ACCESSIBILITY))
+        check(texts().any { it.text == "Шаг 1 из 2" })
+        check(texts().none { it.text == "Включить диктовку" || it.text == "Служба Ladvo" })
+        click("Разрешить микрофон")
+        check(actions == listOf(PermissionAction.MICROPHONE))
         guide.update(initial.copy(microphoneBlocked = true))
-        click("Микрофон")
-        check(actions.last() == PermissionAction.APP_INFO)
-        guide.update(initial.copy(microphone = true))
-        check(texts().none { it.text == "Разрешить микрофон" })
-        click("Android блокирует включение?")
-        check(texts().any { "Разрешить доступ к настройкам" in it.text && "серая" in it.text })
         click("Открыть сведения о Ladvo")
         check(actions.last() == PermissionAction.APP_INFO)
-        check(texts().none { "Разрешить доступ к настройкам" in it.text })
+        guide.update(mic)
+        check(texts().any { it.text == "Шаг 2 из 2" })
+        check(texts().none { it.text == "Разрешить микрофон" })
+        check(texts().none { it.text == "Ladvo выделена серым?" })
+        check(texts().any { "Быстрый запуск" in it.text })
+        click("Включить диктовку")
+        check(actions.last() == PermissionAction.ACCESSIBILITY)
+        guide.update(mic)
+        label("Ladvo выделена серым?")
+        check(texts().any { "⋮" in it.text && "Разрешить доступ к настройкам" in it.text &&
+            "доверяете" in it.text && "APK" in it.text })
+        checkPageWidth(screen, dialog, card) {
+            checkButton("Включить диктовку")
+            checkButton("Открыть сведения о Ladvo")
+        }
+        if (screen.resources.configuration.fontScale <= 1.1f) {
+            val root = dialog.requireViewById<ViewGroup>(android.R.id.content)
+            root.atWindow(360, 800)
+            for (title in listOf("Ladvo выделена серым?", "Открыть сведения о Ladvo")) {
+                val view = label(title)
+                val bounds = Rect()
+                view.getDrawingRect(bounds)
+                root.offsetDescendantRectToMyCoords(view, bounds)
+                check(bounds.top >= 0 && bounds.bottom <= root.height) { "$title: $bounds" }
+            }
+        }
+        check(guide.accessibilityOpened)
+        // Recreate while Android Settings covers the activity. No new request on restore.
+        dialog.dismiss()
+        guide = PermissionGuide(screen, firstRun = true, accessibilityOpened = guide.accessibilityOpened) {
+            actions.add(it)
+        }
+        dialog = guide.show(mic)
+        check(actions.size == 3)
+        label("Ladvo выделена серым?")
+        click("Открыть сведения о Ladvo")
+        check(actions.last() == PermissionAction.APP_INFO)
+        guide.update(mic)
+        click("Включить диктовку")
+        check(actions.last() == PermissionAction.ACCESSIBILITY)
         click("Где найти Ladvo в HyperOS?")
         check(texts().any { "Дополнительные настройки" in it.text && "Расширенные настройки" in it.text })
         click("Где найти Ladvo в HyperOS?")
         results.putString("permission_routes", "OK")
 
-        val pending = initial.copy(microphone = true, service = ServiceStatus.WAITING)
         guide.update(pending)
-        check(!pending.ready && texts().any { "выключите и снова включите" in it.text })
-        click("Android блокирует включение?")
-        val ready = pending.copy(service = ServiceStatus.CONNECTED)
+        check(dialog.isShowing && !pending.ready && texts().any { "выключите и снова включите" in it.text })
+        check(texts().none { it.text == "Ladvo выделена серым?" })
+        guide.update(ready.copy(showButton = false))
+        check(!dialog.isShowing && actions.size == 5 && PermissionAction.ENABLE_BUTTON !in actions)
+        guide = PermissionGuide(screen, firstRun = true) { actions.add(it) }
+        dialog = guide.show(initial)
+        click("Позже")
+        check(!dialog.isShowing && actions.size == 5)
+        results.putString("permission_first_run", "OK")
+
+        guide = PermissionGuide(screen) { actions.add(it) }
+        dialog = guide.show(mic)
+        check(texts().none { it.text == "Позже" })
+        label("Ladvo выделена серым?")
         guide.update(ready)
         check(ready.ready && texts().any { "Откройте чат" in it.text })
         check(texts().none { "Разрешить доступ к настройкам" in it.text })

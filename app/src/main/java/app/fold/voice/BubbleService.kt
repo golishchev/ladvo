@@ -11,7 +11,9 @@ import android.content.IntentFilter
 import kotlinx.coroutines.*
 import android.content.SharedPreferences
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.text.InputType.*
 import android.view.*
 import android.view.WindowManager.LayoutParams
@@ -50,6 +52,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private val prefs by lazy { getSharedPreferences("options", MODE_PRIVATE) }
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private var icon: BubbleView? = null
+    private var styleMenu: View? = null
     private var monitor: View? = null
     private var target: InputTarget? = null
     private val anchor by lazy { BubblePosition(this, prefs) }
@@ -70,6 +73,18 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun warn(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private fun overlay(width: Int, height: Int, suffix: String = "", extra: Int = 0) =
+        LayoutParams(width, height, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                LayoutParams.FLAG_ALT_FOCUSABLE_IM or extra, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            title = getString(R.string.app_name) + suffix
+            // BubblePosition already excludes the cutout. Don't offset the window origin a second time.
+            layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0
+            softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -98,28 +113,20 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         if (info == null || !eligible(info) || !prefs.getBoolean("bubbleEnabled", true)) return
         target = InputTarget(info)
         val look = Appearance.read(prefs)
-        val params = LayoutParams(dp(look.width), dp(look.height), LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                LayoutParams.FLAG_ALT_FOCUSABLE_IM, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
-            title = getString(R.string.app_name)
-            fitInsetsTypes = 0
-            softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-        }
+        val params = overlay(dp(look.width), dp(look.height))
         val view = BubbleView(this, look)
         icon = view
         view.visibility = View.INVISIBLE
         view.contentDescription = "Начать диктовку"
         view.elevation = dp(3).toFloat()
         view.setOnClickListener { toggle(view) }
+        view.setOnLongClickListener { showStyles(view, params); true }
         // Insets on a small overlay describe only its own rectangle. Measure keyboard
         // height in a non-interactive, one-pixel-wide strip spanning the display.
         val sensor = View(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        val frame = LayoutParams(1, LayoutParams.MATCH_PARENT, params.type,
-            params.flags or LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.START
-            fitInsetsTypes = 0
-            title = getString(R.string.app_name) + " · Размер клавиатуры"
+        val frame = overlay(1, LayoutParams.MATCH_PARENT, " · Размер клавиатуры", LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+            // In landscape the keyboard can stop at a side cutout, short of the display edge.
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
         fun place(dx: Float, dy: Float) {
             val width = if (view.recording) (params.height * 2.1f).toInt() else dp(look.width)
@@ -131,11 +138,16 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                 wm.updateViewLayout(view, params)
             }
         }
-        view.drag = ::place
+        view.drag = { dx, dy ->
+            if (dx != 0f || dy != 0f) dismissStyles()
+            place(dx, dy)
+        }
         sensor.setOnApplyWindowInsetsListener { _, insets ->
             if (icon === view) {
                 val ime = WindowInsets.Type.ime()
-                imeHeight = if (insets.isVisible(ime)) insets.getInsets(ime).bottom else 0
+                val height = if (insets.isVisible(ime)) insets.getInsets(ime).bottom else 0
+                if (height != imeHeight) dismissStyles()
+                imeHeight = height
                 if (imeHeight == 0) cancel()
                 place(0f, 0f)
                 view.visibility = if (imeHeight > 0 && sameField()) View.VISIBLE else View.INVISIBLE
@@ -155,6 +167,60 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private fun sameField() = !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
         target?.matches(inputMethod?.currentInputEditorInfo) == true && inputMethod?.currentInputConnection != null
 
+    private fun dismissStyles() {
+        val menu = styleMenu ?: return
+        styleMenu = null
+        wm.removeView(menu)
+    }
+
+    private fun showStyles(view: BubbleView, button: LayoutParams) {
+        dismissStyles()
+        fun active() = icon === view && !stopping && imeHeight > 0 && sameField()
+        if (!active()) return
+        val options = SpeechOptions.read(prefs)
+        if (options.editor == Editor.ORIGINAL) {
+            warn("Для выбора стиля включите Qwen или OpenAI в настройках Ladvo")
+            return
+        }
+        val theme = AppTheme.read(prefs)
+        val context = ContextThemeWrapper(this, R.style.LadvoTheme)
+        if (theme != AppTheme.SYSTEM)
+            context.applyOverrideConfiguration(Configuration().apply { uiMode = theme.mode })
+        val menu = bubbleStyleMenu(context, view.nextStyle ?: options.style, options.custom.isNotBlank(),
+            pick = { style ->
+                dismissStyles()
+                if (active()) {
+                    view.nextStyle = style.takeUnless { it == options.style }
+                    val prefix = if (view.nextStyle == null) "Основной стиль" else "На одну фразу"
+                    Toast.makeText(this, "$prefix · ${style.title}", Toast.LENGTH_SHORT).show()
+                }
+            }, close = ::dismissStyles)
+        val area = anchor.available(imeHeight)
+        if (area.isEmpty) return
+        menu.measure(View.MeasureSpec.makeMeasureSpec(minOf(area.width(), dp(284)), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(area.height(), View.MeasureSpec.AT_MOST))
+        val bubble = Rect(button.x, button.y, button.x + button.width, button.y + button.height)
+        val at = styleMenuBounds(area, bubble, menu.measuredWidth, menu.measuredHeight, dp(8))
+        if (at.isEmpty) return
+        // A separate, non-focusable window leaves typing and the IME connection intact.
+        val params = overlay(at.width(), at.height(), " · Стиль", LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply {
+            x = at.left
+            y = at.top
+        }
+        try {
+            wm.addView(menu, params)
+            styleMenu = menu
+        } catch (_: WindowManager.BadTokenException) {
+            // The input field was detached during the long press.
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        dismissStyles()
+        monitor?.requestApplyInsets()
+    }
+
     private fun animate(view: BubbleView, recording: Boolean) {
         view.contentDescription = if (recording) "Остановить диктовку" else "Начать диктовку"
         view.recording = recording
@@ -164,6 +230,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     }
 
     private fun toggle(view: BubbleView) {
+        dismissStyles()
         if (imeHeight <= 0 || !sameField() || icon !== view) return
         session?.let {
             if (!stopping) {
@@ -190,6 +257,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             var warned = false
             try {
                 current.run(options,
+                    nextStyle = { view.takeStyle() ?: options.style },
                     onReady = {
                         view.processing = stopping
                         if (!stopping && session === current && sameField()) feedback.start()
@@ -220,6 +288,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     captureFeedback = null
                     session = null
                     dictating = false
+                    stopping = false
                     job = null
                     animate(view, false)
                 }
@@ -241,6 +310,10 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     }
 
     private fun cancel(signal: Boolean = true) {
+        dismissStyles()
+        icon?.cancelGesture()
+        icon?.nextStyle = null
+        stopping = false
         if (session == null) return
         // A user hiding the keyboard ends dictation before the overlay detaches.
         if (signal && !getSystemService(KeyguardManager::class.java).isKeyguardLocked)
@@ -270,6 +343,7 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     override fun onInterrupt() { end() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onUnbind(intent: Intent): Boolean {
+        end()
         binding.value = false
         return super.onUnbind(intent)
     }

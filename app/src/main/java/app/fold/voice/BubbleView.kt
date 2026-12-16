@@ -39,32 +39,64 @@ internal class BubbleView(context: Context, private val look: Appearance) : View
     private var x0 = 0f
     private var y0 = 0f
     private var moving = false
+    private var tracking = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val hold = Runnable {
+        if (tracking && !moving && isShown) {
+            tracking = false // Releasing after the menu opens must never toggle the microphone.
+            performLongClick()
+        }
+    }
+    fun cancelGesture() {
+        tracking = false
+        removeCallbacks(hold)
+    }
     override fun performClick(): Boolean = super.performClick()
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val move = drag ?: return super.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                cancelGesture()
+                tracking = true
                 moving = false
                 x0 = event.rawX
                 y0 = event.rawY
+                if (isLongClickable) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
-            MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_MOVE -> if (tracking) {
                 val dx = event.rawX - x0
                 val dy = event.rawY - y0
                 if (moving || hypot(dx, dy) > slop) {
+                    if (!moving) removeCallbacks(hold)
                     moving = true
                     move(dx, dy)
                     x0 = event.rawX
                     y0 = event.rawY
                 }
             }
-            MotionEvent.ACTION_UP -> if (!moving) performClick()
-            MotionEvent.ACTION_CANCEL -> moving = false
+            MotionEvent.ACTION_UP -> if (tracking) {
+                cancelGesture()
+                if (!moving) {
+                    if (isLongClickable && event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout())
+                        performLongClick()
+                    else performClick()
+                }
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelGesture()
         }
         return true
     }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    var nextStyle: Style? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            stateDescription = value?.let { "На одну фразу · ${it.title}" }
+            invalidate()
+        }
+
+    fun takeStyle(): Style? = nextStyle.also { nextStyle = null }
+
     var recording = false
         set(value) { field = value; if (value && isAttachedToWindow) pulse.start() else pulse.cancel(); invalidate() }
     var processing = false
@@ -78,7 +110,11 @@ internal class BubbleView(context: Context, private val look: Appearance) : View
         addUpdateListener { phase = it.animatedValue as Float; invalidate() }
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (recording) pulse.start() }
-    override fun onDetachedFromWindow() { pulse.cancel(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        cancelGesture()
+        pulse.cancel()
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         val h = height.toFloat()
@@ -110,6 +146,14 @@ internal class BubbleView(context: Context, private val look: Appearance) : View
         }
         if (recording) {
             canvas.drawRoundRect(w - h * .66f, h * .35f, w - h * .36f, h * .65f, h * .06f, h * .06f, paint)
+        }
+        if (nextStyle != null) {
+            val centerX = w - h * .23f
+            val centerY = h * .22f
+            paint.color = look.tone
+            canvas.drawCircle(centerX, centerY, h * .12f, paint)
+            paint.color = Color.WHITE
+            canvas.drawCircle(centerX, centerY, h * .075f, paint)
         }
     }
 }

@@ -117,7 +117,7 @@ internal fun Activity.showStyleScreen(prefs: SharedPreferences, onChanged: () ->
             val styles = group()
             list.addView(styles)
             val previews = mutableMapOf<Style, TextView>()
-            for (style in listOf(Style.CLEAN, Style.BUSINESS, Style.CASUAL, Style.MESSAGE, Style.NOTES, Style.CUSTOM)) {
+            for (style in STYLE_ORDER) {
                 if (styles.childCount > 0) addDivider(styles)
                 val active = options.style == style
                 val row = column().apply {

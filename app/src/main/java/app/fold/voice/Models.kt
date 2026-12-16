@@ -7,7 +7,7 @@ import kotlinx.coroutines.*
 import java.util.Locale
 
 const val MIXED = "ru+en"
-internal val PAUSES = linkedMapOf(500 to "Короткая", 1000 to "Средняя", 2000 to "Длинная")
+internal val PAUSES = linkedMapOf(1000 to "Короткая", 2000 to "Средняя", 3000 to "Длинная")
 internal fun voicePreference(language: String) = when (language) {
     MIXED -> "voiceMixed"
     "en-US" -> "voiceEn"
@@ -56,6 +56,8 @@ enum class Style(val title: String, val description: String, val instruction: St
         "", ""
     )
 }
+
+internal val STYLE_ORDER = listOf(Style.CLEAN, Style.BUSINESS, Style.CASUAL, Style.MESSAGE, Style.NOTES, Style.CUSTOM)
 
 fun instruction(style: Style, custom: String, language: String = "ru-RU"): String {
     val task = if (style == Style.CUSTOM) custom.trim() else style.instruction

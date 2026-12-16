@@ -3,6 +3,7 @@ package app.fold.voice
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Point
+import android.graphics.Rect
 import android.view.WindowInsets
 import android.view.WindowManager
 import kotlin.math.roundToInt
@@ -18,15 +19,21 @@ internal class BubblePosition(context: Context, private val prefs: SharedPrefere
         return "anchor.$screen." + if (size.height() > size.width()) "portrait" else "landscape"
     }
 
-    fun place(width: Int, height: Int, keyboard: Int, moveX: Float = 0f, moveY: Float = 0f): Point {
+    fun available(keyboard: Int): Rect {
         val metrics = wm.currentWindowMetrics
         val safe = metrics.windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        return Rect(safe.left + px(8), safe.top + px(8), metrics.bounds.width() - safe.right - px(8),
+            metrics.bounds.height() - maxOf(keyboard, safe.bottom) - px(8))
+    }
+
+    fun place(width: Int, height: Int, keyboard: Int, moveX: Float = 0f, moveY: Float = 0f): Point {
+        val area = available(keyboard)
         val key = slot
-        val left = safe.left + px(8)
-        val right = (metrics.bounds.width() - safe.right - px(8) - width).coerceAtLeast(left)
-        val top = safe.top + px(8)
-        val base = (metrics.bounds.height() - maxOf(keyboard, safe.bottom) - height - px(8)).coerceAtLeast(top)
+        val left = area.left
+        val right = (area.right - width).coerceAtLeast(left)
+        val top = area.top
+        val base = (area.bottom - height).coerceAtLeast(top)
         val initial = if (prefs.getBoolean("left", false)) 0f else 1f
         val x = (left + (right - left) * prefs.getFloat("$key.x", initial) + moveX).roundToInt().coerceIn(left,right)
         val y = ((base - prefs.getFloat("$key.lift", 68f) * density).coerceIn(top.toFloat(), base.toFloat()) + moveY)
