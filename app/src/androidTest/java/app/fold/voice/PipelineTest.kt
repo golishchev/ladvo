@@ -138,9 +138,17 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
         check(!safeEdit("Встреча в 17", "Встреча в 16", MIXED))
     }
     results.putString("languages", "OK")
-    val mixed = "Давайте проверим code review в пятницу в 15:30."
-    val edited = qwenEdit(context, instruction(Style.CLEAN, "", MIXED), mixed)
-    results.putString("mixed_sample", edited)
-    check(safeEdit(mixed, edited, MIXED))
+    PhraseWorker(context, options).use { worker ->
+        val mixed = "Давайте проверим code review в пятницу в 15:30."
+        val edited = checkNotNull(worker.edit(Terms.Prepared(mixed)))
+        results.putString("mixed_sample", edited)
+        check(safeEdit(mixed, edited, MIXED))
+
+        val tasks = Terms.Prepared("нужно купить молоко забрать посылку и позвонить маме")
+        val notes = checkNotNull(worker.edit(tasks, StyleSelection(Style.NOTES, "")))
+        check(notes.lines().count { it.trimStart().startsWith("- ") } >= 2)
+        check(listOf("молоко", "посылк", "маме").all { notes.contains(it, ignoreCase = true) })
+        results.putString("qwen_list_actions", "OK")
+    }
     results.putString("pipeline", "OK")
 }

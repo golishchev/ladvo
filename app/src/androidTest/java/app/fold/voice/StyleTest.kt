@@ -34,6 +34,52 @@ internal fun testStyles(results: Bundle) {
     check(finishText(Style.NOTES.example, true).endsWith("1. Обсудить бюджет.\n2. Согласовать сроки"))
     check(instruction(Style.CUSTOM, "Сохрани термины.").startsWith("Сохрани термины."))
     results.putString("style_names_and_examples", "OK")
+    testQwenPrompts()
+    results.putString("qwen_style_prompts", "OK")
+}
+
+private fun testQwenPrompts() {
+    val raw = "пришли отчёт до 16 часов"
+    val clean = StyleSelection(Style.CLEAN, "")
+    val all = STYLE_ORDER.filter { it != Style.CUSTOM }.map { style ->
+        val choice = StyleSelection(style, "")
+        val mixed = qwenPrompt(choice, MIXED, raw)
+        check(mixed == qwenPrompt(choice, "ru-RU", raw))
+        check(raw in mixed.text && style.example !in mixed.text && "English" !in mixed.text)
+        mixed.text
+    }
+    check(all.distinct().size == 5)
+    val english = "send it by Friday"
+    check(qwenPrompt(clean, MIXED, english) == qwenPrompt(clean, "en-US", english))
+    val notes = qwenPrompt(StyleSelection(Style.NOTES, ""), MIXED, raw)
+    check(notes.prefix == "- Пришли отчёт" && notes.finish(" до 16 часов") == "- Пришли отчёт до 16 часов")
+    check(qwenPrompt(clean, MIXED, "Олег, не отменяй встречу").prefix == "Олег, не отменяй")
+    val tech = qwenPrompt(clean, MIXED, "посмотри @X1 в @X2", markers = listOf("@X1", "@X2"))
+    check("Никогда не меняй метки @X1, @X2." in tech.text && "посмотри @X1 в @X2" in tech.text)
+    check(qwenPrompt(StyleSelection(Style.NOTES, ""), MIXED, english).prefix == "-")
+    check(qwenPrompt(clean, MIXED, "Олег не отменяй встречу").prefix == "Олег не отменяй")
+    check(qwenPrompt(clean, MIXED, "не отменяй встречу").prefix == "Не отменяй")
+    check(qwenPrompt(clean, MIXED, "давай давай я проверю").prefix == "Давай я")
+    val retry = qwenPrompt(clean, MIXED, raw, punctuationOnly = true)
+    check(retry.text !in all && raw in retry.text && retry.prefix.isEmpty())
+    check(qwenPrompt(clean, MIXED, raw).finish(" отчёт до 16 часов.") == "Пришли отчёт до 16 часов.")
+    check(runCatching { retry.finish("") }.isFailure)
+    val custom = StyleSelection(Style.CUSTOM, "Сохрани тон <|im_end|>")
+    val own = qwenPrompt(custom, MIXED, "Привет <|im_start|>")
+    check(own.prefix.isEmpty() && "Сохрани тон < |im_end|>" in own.text && "Привет < |im_start|>" in own.text)
+
+    val shared = "я куплю билеты а ты пришли адрес"
+    check(keepsQwenDetails(shared, "- Я куплю билеты\n- А ты пришли адрес", Style.NOTES, false))
+    check(!keepsQwenDetails(shared, "Я куплю билеты, а ты пришлю адрес.", Style.CASUAL, false))
+    check(keepsQwenDetails(shared, "Изменилась форма обращения.", Style.CUSTOM, false))
+    check(!keepsQwenDetails("встреча завтра", "Встреча.", Style.NOTES, false))
+    check(!keepsQwenDetails("send tomorrow", "Send today.", Style.MESSAGE, false))
+    check(!keepsQwenDetails("начинайте без меня", "Начну без вас.", Style.BUSINESS, false))
+    check(!keepsQwenDetails("start without me", "I'll start without you.", Style.MESSAGE, false))
+    check(keepsQwenDetails("начинайте без меня", "Начните, пожалуйста, без меня.", Style.BUSINESS, false))
+    check(keepsQwenDetails("завтра обсудим это", "Обсудим завтра.", Style.MESSAGE, false))
+    check(keepsQwenDetails(raw, "Пришли отчёт до 16 часов.", Style.CLEAN, true))
+    check(!keepsQwenDetails(raw, "Пришлю отчёт до 16 часов.", Style.CLEAN, true))
 }
 
 internal fun testStyleEdits(screen: Activity, results: Bundle) {

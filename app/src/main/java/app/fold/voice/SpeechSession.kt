@@ -134,15 +134,15 @@ internal class PhraseWorker(
             return null
         }
         fallbackNotice = "Не удалось проверить правку."
-        val rules = instruction(selection.style, selection.custom, options.language)
         // A paid request must not be retried implicitly.
         repeat(if (options.editor == Editor.OPENAI) 1 else 2) { pass ->
-            val prompt = if (pass == 0) rules else
-                "Исправь только пунктуацию. Не переводи. Оставь все слова на исходных языках. Верни только текст."
             try {
                 currentCoroutineContext().ensureActive()
-                val edited = if (options.editor == Editor.OPENAI) cloud.value.edit(prompt, raw)
-                    else qwen.value.edit(prompt, raw)
+                val edited = if (options.editor == Editor.OPENAI) {
+                    cloud.value.edit(instruction(selection.style, selection.custom, options.language), raw)
+                } else qwen.value.edit(selection, options.language, raw, punctuationOnly = pass != 0)
+                if (options.editor == Editor.QWEN &&
+                    !keepsQwenDetails(raw, edited, selection.style, punctuationOnly = pass != 0)) return@repeat
                 if (phrase.preserves(edited) && safeEdit(raw, edited, options.language) &&
                     checkLanguage.accepts(edited)) return edited
             } catch (e: Exception) {
