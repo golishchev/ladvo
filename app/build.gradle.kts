@@ -14,6 +14,17 @@ android {
         signingConfig = signingConfigs.getByName("debug")
         isDebuggable = false
     }
+    buildTypes.create("rustore") {
+        initWith(buildTypes.getByName("release"))
+        matchingFallbacks += "release"
+    }
+    // Keep the website installer and its network client out of the store APK.
+    for (variant in listOf("debug", "personal", "release")) {
+        sourceSets.getByName(variant).apply {
+            kotlin.srcDir("src/direct/kotlin")
+            if (variant != "debug") manifest.srcFile("src/direct/AndroidManifest.xml")
+        }
+    }
     defaultConfig {
         applicationId = "app.fold.voice"
         minSdk = 34

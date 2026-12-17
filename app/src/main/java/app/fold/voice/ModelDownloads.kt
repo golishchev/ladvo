@@ -44,7 +44,7 @@ internal class ModelSlot(root: File, val spec: ModelAsset) {
         if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Cannot create model storage")
         if (legacy.length() == spec.size && !legacy.renameTo(partial)) throw IOException("Cannot move old model")
         if (partial.length() < spec.size) report(ModelStage.DOWNLOADING, downloaded)
-        UpdateDownload.transfer(open, spec, partial, active,
+        AssetDownload.transfer(open, spec, partial, active,
             onBytes = { report(ModelStage.DOWNLOADING, it) },
             onVerify = { report(ModelStage.VERIFYING, spec.size) })
         if (!partial.renameTo(file)) throw IOException("Cannot install model")

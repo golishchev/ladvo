@@ -8,10 +8,22 @@ if [[ "$keys" != /* || ! -r "$keys/ladvo.p12" || ! -r "$keys/password" ]]; then
 fi
 cd "$(dirname "$0")/.."
 bt="${ANDROID_HOME:?}/build-tools/37.0.0"
-unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+case "${2:-release}" in
+  release) variant=release; suffix="" ;;
+  rustore) variant=rustore; suffix="-rustore" ;;
+  *) echo "Expected release or rustore" >&2; exit 1 ;;
+esac
+unsigned="app/build/outputs/apk/$variant/app-$variant-unsigned.apk"
+if [[ "$variant" == rustore ]]; then
+  manifest=$("$bt/aapt" dump xmltree "$unsigned" AndroidManifest.xml)
+  if [[ "$manifest" == *REQUEST_INSTALL_PACKAGES* || "$manifest" == *UPDATE_PACKAGES_WITHOUT_USER_ACTION* || "$manifest" == *app.fold.voice.UpdateJob* ]]; then
+    echo "RuStore build contains the website installer" >&2
+    exit 1
+  fi
+fi
 version=$("$bt/aapt" dump badging "$unsigned" | sed -n "s/^package: name='app.fold.voice'.*versionName='\([0-9.]*\)'.*/\1/p")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-file="ladvo-$version-arm64.apk"
+file="ladvo-$version$suffix-arm64.apk"
 mkdir -p dist
 tmp=$(mktemp -d "$PWD/dist/.sign.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
