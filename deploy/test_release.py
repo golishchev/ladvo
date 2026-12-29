@@ -64,6 +64,16 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(self.web.resolve(), before)
             self.assertEqual((self.web / "download/ladvo.apk").read_bytes(), b"test")
 
+    def test_size_must_be_an_integer_for_the_android_updater(self):
+        job = self.stage(1)
+        manifest = self.root / "incoming" / job / "site/updates.json"
+        meta = json.loads(manifest.read_text())
+        meta["size"] = float(meta["size"])
+        manifest.write_text(json.dumps(meta))
+        with self.assertRaises(ValueError):
+            activate(self.root, job)
+        self.assertFalse(self.web.exists())
+
     def models(self):
         fixtures = {}
         for model in server.MODELS:
@@ -107,6 +117,69 @@ class ReleaseTest(unittest.TestCase):
         for model, data in files.items():
             self.assertEqual((self.web / "models" / model.filename).read_bytes(), data)
         self.assertTrue((self.web / "releases/ladvo-0.7.3-arm64.apk").is_file())
+
+    def stream_model(self):
+        data = b"streaming weights"
+        model = replace(server.STREAM_MODEL, size=len(data), sha256=sha256(data).hexdigest())
+        for module in (server, publish):
+            patcher = patch.object(module, "STREAM_MODEL", model)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return model, data
+
+    def test_stream_seed_keeps_legacy_release_and_gates_the_next(self):
+        files = self.models()
+        self.offline(files)
+        activate(self.root, self.stage(2, 20, "0.7.6"))
+        before = self.web.resolve()
+        task = self.stage(3, 21, "0.8.0", b"stream")
+        model, data = self.stream_model()
+        public = self.web / "models" / model.filename
+        with patch.object(server, "ZipFile", side_effect=AssertionError("no stream in 0.7.3")):
+            with self.assertRaisesRegex(ValueError, "--seed-stream"):
+                activate(self.root, task)
+        self.assertFalse((self.web / "releases/ladvo-0.8.0-arm64.apk").exists())
+        upload = self.root / "incoming" / ("b" * 32)
+        upload.mkdir()
+        for invalid in [data[:-1], bytes(len(data))]:
+            (upload / model.filename).write_bytes(invalid)
+            with self.assertRaises(ValueError):
+                server.seed_models(self.root, upload.name, stream=True)
+            self.assertFalse(public.exists())
+        (upload / model.filename).write_bytes(data)
+        server.seed_models(self.root, upload.name, stream=True)
+        self.assertFalse(upload.exists())
+        self.assertEqual(public.read_bytes(), data)
+        self.assertEqual(self.web.resolve(), before)
+        self.assertEqual(json.loads((self.web / "updates.json").read_text())["versionCode"], 20)
+        activate(self.root, task)
+        self.assertEqual((self.web / "download/ladvo.apk").read_bytes(), b"stream")
+        for base, content in files.items():
+            self.assertEqual((self.web / "models" / base.filename).read_bytes(), content)
+        self.assertEqual(public.read_bytes(), data)
+        # A previously verified stream pack must be rechecked even on a site-only release.
+        current = self.web.resolve()
+        public.unlink()
+        public.write_bytes(bytes(len(data)))
+        with self.assertRaises(ValueError):
+            activate(self.root, self.stage(4, 21, "0.8.0", b"stream"))
+        self.assertEqual(self.web.resolve(), current)
+
+    def test_seed_stream_cli_checks_file_before_sending_only_that_pack(self):
+        model, data = self.stream_model()
+        local = self.root / "local.bin"
+        args = ["--seed-stream", str(local), "--host", "test-host"]
+        with patch.object(publish, "run") as run:
+            local.write_bytes(bytes(len(data)))
+            with self.assertRaises(ValueError):
+                publish.main(args)
+            run.assert_not_called()
+            local.write_bytes(data)
+            publish.main(args)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual([cmd[0] for cmd in commands], ["ssh", "rsync", "ssh"])
+            self.assertEqual(Path(commands[1][-1]).name, model.filename)
+            self.assertRegex(commands[-1][-1], r"python3 - stream [0-9a-f]{32}$")
 
     def test_new_server_requires_verified_upload_before_first_slim_release(self):
         files = self.models()
@@ -220,10 +293,16 @@ class ReleaseTest(unittest.TestCase):
         publish.check_assets(apk, 17)
         build(required)
         publish.check_assets(apk, 18)
+        publish.check_assets(apk, 21)
         with self.assertRaises(ValueError):
             publish.check_assets(apk, 17)
         for names in [required + weights, required + ["assets/test.wav"], required[1:],
+                      required + ["assets/giga/stream/v4_rnnt_640ms_stream_step.int8.onnx"],
+                      required + ["assets/giga/stream.bin"],
+                      required + ["assets/giga/stream-90cf4d5f9a7c.bin"],
                       required + weights[:1], required + weights[1:]]:
             build(names)
             with self.assertRaises(ValueError):
                 publish.check_assets(apk, 18)
+            with self.assertRaises(ValueError):
+                publish.check_assets(apk, 21)

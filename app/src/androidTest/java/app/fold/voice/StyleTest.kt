@@ -60,6 +60,10 @@ private fun testQwenPrompts() {
     check(qwenPrompt(clean, MIXED, "Олег не отменяй встречу").prefix == "Олег не отменяй")
     check(qwenPrompt(clean, MIXED, "не отменяй встречу").prefix == "Не отменяй")
     check(qwenPrompt(clean, MIXED, "давай давай я проверю").prefix == "Давай я")
+    // A forced opening must not lock in a misinflected first-person verb.
+    check(qwenPrompt(clean, MIXED, "Я хотеть купить хлеб.").finish(" хочу купить хлеб.") == "Я хочу купить хлеб.")
+    check(qwenPrompt(clean, "ru-RU", "я не хотеть спать").finish(" хочу спать.") == "Я не хочу спать.")
+    check(qwenPrompt(clean, MIXED, "я я не смогу приехать").finish(" смогу приехать.") == "Я не смогу приехать.")
     val retry = qwenPrompt(clean, MIXED, raw, punctuationOnly = true)
     check(retry.text !in all && raw in retry.text && retry.prefix.isEmpty())
     check(qwenPrompt(clean, MIXED, raw).finish(" отчёт до 16 часов.") == "Пришли отчёт до 16 часов.")
@@ -78,6 +82,16 @@ private fun testQwenPrompts() {
     check(!keepsQwenDetails("start without me", "I'll start without you.", Style.MESSAGE, false))
     check(keepsQwenDetails("начинайте без меня", "Начните, пожалуйста, без меня.", Style.BUSINESS, false))
     check(keepsQwenDetails("завтра обсудим это", "Обсудим завтра.", Style.MESSAGE, false))
+    val repeated = "Давай завтра завтра созвонимся."
+    val single = "Давай завтра созвонимся."
+    check(keepsQwenDetails(repeated, single, Style.CLEAN, false))
+    check(!keepsQwenDetails(repeated, single, Style.CLEAN, true))
+    check(!keepsQwenDetails(repeated, single, Style.BUSINESS, false))
+    check(!keepsQwenDetails(repeated, "Давай сегодня созвонимся.", Style.CLEAN, false))
+    check(!keepsQwenDetails(repeated, "Давайте завтра созвонимся.", Style.CLEAN, false))
+    check(!keepsQwenDetails("Давай завтра. Завтра созвонимся.", single, Style.CLEAN, false))
+    check(!keepsQwenDetails("Позвони завтра и напиши завтра.", "Позвони завтра и напиши.", Style.CLEAN, false))
+    check(!keepsQwenDetails("Позвони позавчера вчера", "Позвони позавчера", Style.CLEAN, false))
     check(keepsQwenDetails(raw, "Пришли отчёт до 16 часов.", Style.CLEAN, true))
     check(!keepsQwenDetails(raw, "Пришлю отчёт до 16 часов.", Style.CLEAN, true))
 }

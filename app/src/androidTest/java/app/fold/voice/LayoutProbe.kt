@@ -60,8 +60,10 @@ internal fun checkPageWidth(screen: Activity, dialog: Dialog, card: View, checkR
  * altering system display, microphone or fold settings. */
 class LayoutProbe : Instrumentation() {
     private var pipeline = false
+    private var streaming = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        streaming = arguments?.getString("streaming") == "true"
         pipeline = arguments?.getString("pipeline") == "true"
         start()
     }
@@ -73,6 +75,7 @@ class LayoutProbe : Instrumentation() {
         val results = Bundle()
         runOnMainSync {
             try {
+                testInlineDraft(screen, results)
                 val root = screen.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as Workspace
                 val density = root.resources.displayMetrics.density
                 fun descendants(v: View): List<View> = if (v is ViewGroup)
@@ -97,6 +100,10 @@ class LayoutProbe : Instrumentation() {
                 val recognition = widgets.filterIsInstance<TextView>().single { it.text == "Распознавание речи" }
                 check(visible(recognition) != mixed)
                 if (mixed) check(labels.any { it.startsWith("Русский и английский\nGigaAM") })
+                val insertMode = widgets.filterIsInstance<TextView>().single { it.text == "Вставка текста" }
+                val options = SpeechOptions.read(prefs)
+                check(visible(insertMode) == (options.voice == Voice.GIGA))
+                check((if (options.streaming) "Сразу в поле" else "После паузы") in labels)
                 results.putString("theme_and_language", "OK")
                 testAppearance(screen, results)
                 check(widgets.filterIsInstance<Switch>().size == 2)
@@ -224,6 +231,7 @@ class LayoutProbe : Instrumentation() {
                 testModelDownloads(targetContext, results)
                 testCloud(targetContext, results)
                 if (pipeline) testPipeline(targetContext, results)
+                if (streaming) testStreaming(targetContext, results)
             }
             catch (e: Throwable) { results.putString("failure", e.stackTraceToString().take(800)) }
         }

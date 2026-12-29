@@ -10,8 +10,9 @@ cd "$(dirname "$0")/.."
 bt="${ANDROID_HOME:?}/build-tools/37.0.0"
 case "${2:-release}" in
   release) variant=release; suffix="" ;;
+  stream) variant=stream; suffix="-stream" ;;
   rustore) variant=rustore; suffix="-rustore" ;;
-  *) echo "Expected release or rustore" >&2; exit 1 ;;
+  *) echo "Expected release, stream or rustore" >&2; exit 1 ;;
 esac
 unsigned="app/build/outputs/apk/$variant/app-$variant-unsigned.apk"
 if [[ "$variant" == rustore ]]; then
@@ -21,7 +22,9 @@ if [[ "$variant" == rustore ]]; then
     exit 1
   fi
 fi
-version=$("$bt/aapt" dump badging "$unsigned" | sed -n "s/^package: name='app.fold.voice'.*versionName='\([0-9.]*\)'.*/\1/p")
+marker=""
+if [[ "$variant" == stream ]]; then marker="-stream"; fi
+version=$("$bt/aapt" dump badging "$unsigned" | sed -n "s/^package: name='app.fold.voice'.*versionName='\([0-9.]*\)$marker'.*/\1/p")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 file="ladvo-$version$suffix-arm64.apk"
 mkdir -p dist

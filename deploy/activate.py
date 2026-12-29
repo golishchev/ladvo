@@ -13,6 +13,7 @@ import tempfile
 from zipfile import BadZipFile, ZipFile
 
 SLIM_CODE = 18
+STREAM_CODE = 21
 
 
 def digest(path):
@@ -46,6 +47,9 @@ MODELS = (
     Model("qwen", "assets/llm/editor.gguf", 590057728,
           "c3ef5827b322c4be08a3a26ce424460d8b37daf593356c2cc1f4e40a7ab0581b"),
 )
+# Only the two original models can be extracted from the 0.7.3 APK.
+STREAM_MODEL = Model("stream", "assets/giga/stream.bin", 251696297,
+                     "90cf4d5f9a7c01eda3dc9e810f7c3dd09e947f7f8252fce1ada66e5764a3ff4b")
 
 
 def staging(root, job):
@@ -80,21 +84,23 @@ def extract_models(root, dest, models):
         raise ValueError(f"Damaged offline APK: {offline}") from error
 
 
-def ensure_models(root, upload=None):
+def ensure_models(root, models, upload=None):
     """Verify the whole set before linking any new file into Caddy's tree."""
     public = root / "published/models"
     if public.is_symlink():
         raise ValueError("Invalid model directory")
     missing = []
-    for model in MODELS:
+    for model in models:
         path = public / model.filename
         if path.exists() or path.is_symlink():
             model.check(path)
         else:
             missing.append(model)
     if upload is not None:
-        for model in MODELS:
+        for model in models:
             model.check(upload / model.filename)
+    elif STREAM_MODEL in missing:
+        raise ValueError("Missing streaming model. Run --seed-stream FILE first.")
     if not missing:
         return
     with tempfile.TemporaryDirectory(dir=root / "incoming") as scratch:
@@ -119,17 +125,19 @@ def link_models(site):
     link.symlink_to("../../models")
 
 
-def seed_models(root, job=None):
+def seed_models(root, job=None, *, stream=False):
+    models = (STREAM_MODEL,) if stream else MODELS
     upload = staging(root, job) if job is not None else None
     with publishing(root):
-        ensure_models(root, upload)
+        ensure_models(root, models, upload)
         current = root / "published/current"
         if current.is_dir():
             link_models(current)
     if upload is not None:
-        for model in MODELS:
+        for model in models:
             (upload / model.filename).unlink()
         upload.rmdir()
+    return models
 
 
 def activate(root, job):
@@ -142,7 +150,8 @@ def activate(root, job):
             or meta["packageName"] != "app.fold.voice"
             or not re.fullmatch(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", version)
             or type(meta["versionCode"]) is not int or not 0 < meta["versionCode"] < 2**31
-            or not 0 < meta["size"] == apk.stat().st_size < 2**31 or digest(apk) != meta["sha256"]):
+            or type(meta["size"]) is not int or not 0 < meta["size"] == apk.stat().st_size < 2**31
+            or digest(apk) != meta["sha256"]):
         raise ValueError("Release validation failed")
     release = web / "releases" / f"ladvo-{version}-arm64.apk"
     with publishing(root):
@@ -153,7 +162,8 @@ def activate(root, job):
                 raise ValueError("versionCode must increase")
         # Offline releases can precede the first seed, even with an empty models directory.
         if meta["versionCode"] >= SLIM_CODE or all((web / "models" / m.filename).is_file() for m in MODELS):
-            ensure_models(root)
+            models = MODELS + (STREAM_MODEL,) if meta["versionCode"] >= STREAM_CODE else MODELS
+            ensure_models(root, models)
             link_models(site)
         if release.exists():
             if digest(release) != meta["sha256"]:
@@ -174,9 +184,9 @@ def activate(root, job):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "models":
-        seed_models(Path.cwd(), *sys.argv[2:])
-        for model in MODELS:
+    if sys.argv[1] in ("models", "stream"):
+        models = seed_models(Path.cwd(), *sys.argv[2:], stream=sys.argv[1] == "stream")
+        for model in models:
             print(f"/models/{model.filename} {model.size} {model.sha256}")
     else:
         activate(Path.cwd(), sys.argv[1])

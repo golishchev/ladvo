@@ -58,12 +58,16 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private val anchor by lazy { BubblePosition(this, prefs) }
     private var imeHeight = 0
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val standby = StreamStandby(scope)
     private var session: SpeechSession? = null
     private var captureFeedback: CaptureFeedback? = null
     private var job: Job? = null
     private var stopping = false
     private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = cancel(signal = false)
+        override fun onReceive(context: Context, intent: Intent) {
+            cancel(signal = false)
+            standby.clear()
+        }
     }
 
     override fun onCreate() {
@@ -240,13 +244,29 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             warn("Откройте Ladvo → Разрешения → Микрофон")
             return
         }
-        val options = SpeechOptions.read(prefs)
-        if (options.voice == Voice.GIGA && !ModelSlot(noBackupFilesDir, GIGA_MODEL).ready) {
+        val options = SpeechOptions.read(prefs).forSession(noBackupFilesDir)
+        if (options == null) {
             ModelDownloads(this).ensure()
             warn("GigaAM ещё не загружена. Проверьте загрузку в Ladvo.")
             return
         }
-        val current = SpeechSession(this) { view.level = it }
+        val current = SpeechSession(this, standby = standby) { view.level = it }
+        fun connection() = if (session === current && imeHeight > 0 && sameField())
+            inputMethod?.currentInputConnection else null
+        val draft = if (options.streaming) InlineDraft(
+            read = { before -> connection()?.getSurroundingText(before, 1, 0) },
+            select = { start, end -> connection()?.setSelection(start, end) },
+            write = { text -> connection()?.commitText(text, 1, null) },
+            onIssue = { issue ->
+                if (session === current) when (issue) {
+                    InlineDraft.Issue.INCOMPLETE -> warn("Текст или курсор изменился. Проверьте конец фразы.")
+                    InlineDraft.Issue.UNCONFIRMED -> {
+                        warn("Поле не подтвердило вставку. Диктовка остановлена. Попробуйте режим «После паузы».")
+                        cancel()
+                    }
+                }
+            }
+        ) else null
         val feedback = CaptureFeedback(view, CaptureOptions.read(prefs))
         captureFeedback = feedback
         session = current
@@ -264,8 +284,10 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     },
                     onCaptureStopped = feedback::stop,
                     onProcessing = { view.processing = stopping || it },
+                    onDraft = { text, complete -> draft?.update(text, complete) },
                     onPhrase = { _, phrase ->
-                        if (session !== current || !commit(phrase)) {
+                        if (session !== current || connection() == null ||
+                            (draft?.finish(phrase) != true && !commit(phrase, options.streaming))) {
                             warn("Поле изменилось. Вставка отменена.")
                             this@BubbleService.cancel()
                         }
@@ -274,7 +296,10 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                         if (!warned) warn("$reason Вставлена расшифровка.")
                         warned = true
                     },
-                    onRejected = ::warn)
+                    onRejected = {
+                        draft?.discard()
+                        warn(it)
+                    })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: SecurityException) {
@@ -296,16 +321,15 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
     }
 
-    private fun commit(phrase: String): Boolean {
+    private fun commit(phrase: String, streaming: Boolean): Boolean {
         if (!sameField() || imeHeight == 0) return false
         val connection = inputMethod?.currentInputConnection ?: return false
         // Resolve the insertion point at delivery time. Do not reconstruct the draft
         // from a snapshot taken before inference or before the user's manual edits.
         val around = connection.getSurroundingText(1, 1, 0)
-        val left = around?.text?.getOrNull(minOf(around.selectionStart, around.selectionEnd) - 1)
-        val right = around?.text?.getOrNull(maxOf(around.selectionStart, around.selectionEnd))
+        val text = finalInsertion(around, phrase, streaming) ?: return false
         if (!sameField()) return false
-        connection.commitText(insertion(left, right, phrase), 1, null)
+        connection.commitText(text, 1, null)
         return true
     }
 
@@ -343,10 +367,15 @@ class BubbleService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         if (key in listOf("left", "large", "round", Appearance.SHAPE, "bubbleColor", "bubbleEnabled"))
             begin(inputMethod?.currentInputEditorInfo)
     }
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        standby.clear()
+    }
     override fun onInterrupt() { end() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onUnbind(intent: Intent): Boolean {
         end()
+        standby.clear()
         binding.value = false
         return super.onUnbind(intent)
     }

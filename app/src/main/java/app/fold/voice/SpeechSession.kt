@@ -8,6 +8,7 @@ import com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse
 import com.google.mlkit.genai.speechrecognition.speechRecognizerRequest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -19,9 +20,19 @@ data class SpeechOptions(
     val custom: String,
     val noPeriod: Boolean,
     val pauseMs: Int,
-    val googleSpeechBeta: Boolean = false
+    val googleSpeechBeta: Boolean = false,
+    val streaming: Boolean = false
 ) {
+    /** Freeze the mode for one recording. A later download must never reset the user's preference. */
+    internal fun forSession(root: File): SpeechOptions? {
+        if (voice != Voice.GIGA) return this
+        if (streaming && (BuildConfig.BUNDLED_STREAM || ModelSlot(root, STREAM_MODEL).ready)) return this
+        if (!ModelSlot(root, GIGA_MODEL).ready) return null
+        return copy(streaming = false)
+    }
+
     companion object {
+        const val STREAMING = "streaming"
         const val GOOGLE_SPEECH = "googleSpeechBeta"
 
         fun read(prefs: SharedPreferences): SpeechOptions {
@@ -36,7 +47,7 @@ data class SpeechOptions(
                 selection.style, selection.custom,
                 prefs.getBoolean("noPeriod", false),
                 prefs.getInt("pauseMs", 1000).takeIf { it in PAUSES } ?: 1000,
-                google
+                google, voice == Voice.GIGA && prefs.getBoolean(STREAMING, true)
             )
         }
     }
@@ -97,11 +108,12 @@ internal class PhraseWorker(
         private set
 
     fun warmUp() {
-        if (options.voice == Voice.GIGA) giga.value
+        if (options.voice == Voice.GIGA && !options.streaming) giga.value
         if (options.editor == Editor.QWEN && qwenFile.ready) runCatching { qwen.value }
     }
 
-    suspend fun recognize(audio: FloatArray): String? {
+    suspend fun recognize(audio: FloatArray, streamed: String? = null): String? {
+        if (options.streaming && streamed != null && checkLanguage.accepts(streamed)) return streamed
         suspend fun attempt(block: suspend () -> String): String? = try {
             block().takeIf { checkLanguage.accepts(it) }
         } catch (e: Exception) {
@@ -113,7 +125,11 @@ internal class PhraseWorker(
             attempt { recognizeGoogle(kind, options.language, audio) }?.let { return it }
         }
         if (gigaFile.ready) {
-            val text = giga.value.transcribe(audio)
+            // An isolated language mismatch should not keep a second acoustic model
+            // resident for the rest of the session. Cache CTC only on a hard fallback.
+            val text = if (options.streaming && streamed != null && !giga.isInitialized())
+                GigaRecognizer(context).use { it.transcribe(audio) }
+            else giga.value.transcribe(audio)
             if (checkLanguage.accepts(text)) return text
         }
         if (!options.googleSpeechBeta) return null
@@ -163,12 +179,18 @@ internal class PhraseWorker(
     }
 }
 
+internal const val MAX_PENDING_PHRASES = 12
+
 internal class SpeechSession(
     context: Context,
     private val input: () -> PcmStream = { Microphone() },
+    private val standby: StreamStandby? = null,
+    private val createWorker: (Context, SpeechOptions) -> PhraseWorker = { app, options -> PhraseWorker(app, options) },
     private val onLevel: (Int) -> Unit = {}
 ) {
-    private data class CapturedPhrase(val audio: FloatArray, val selection: StyleSelection)
+    private data class CapturedPhrase(
+        val audio: FloatArray, val selection: StyleSelection, val streamed: Deferred<String?>?
+    )
 
     private val app = context.applicationContext
     @Volatile private var stopping = false
@@ -183,23 +205,40 @@ internal class SpeechSession(
         onFallback: (String) -> Unit,
         onRejected: (String) -> Unit = {},
         onCaptureStopped: () -> Unit = {},
+        onDraft: (text: String, complete: Boolean) -> Unit = { _, _ -> },
         currentStyle: () -> StyleSelection = { StyleSelection(options.style, options.custom) }
     ) = coroutineScope {
-        val phrases = Channel<CapturedPhrase>(12)
+        val phrases = Channel<CapturedPhrase>(MAX_PENDING_PHRASES)
+        // Only one phrase owns text in the editor. Keep recognizing the next one
+        // while the previous final is being edited, without interleaving their drafts.
+        var pending = 0
+        var latest = ""
+        val stream = if (options.streaming) StreamingPass(this, { GigaStream(app, standby) }) { text ->
+            if (!stopping && scriptsAllowed(text, options.language)) {
+                latest = finishText(text, options.noPeriod)
+                if (pending == 0) onDraft(latest, false)
+            }
+        } else null
         // Bind the style at the pause (also on Stop), before recognition can lag behind typing.
         suspend fun enqueue(audio: FloatArray) = withContext(Dispatchers.Main.immediate) {
-            check(phrases.trySend(CapturedPhrase(audio, currentStyle())).isSuccess) { "Очередь фраз заполнена" }
+            val captured = CapturedPhrase(audio, currentStyle(), stream?.finish(audio))
+            latest = ""
+            pending++
+            check(phrases.trySend(captured).isSuccess) { "Очередь фраз заполнена" }
         }
         val levels = Channel<Int>(Channel.CONFLATED)
         launch(Dispatchers.Main.immediate) { for (level in levels) onLevel(level) }
         val processor = launch(Dispatchers.Default) {
-            PhraseWorker(app, options).use { worker ->
+            createWorker(app, options).use { worker ->
                 val terms = Terms.read(app.getSharedPreferences("options", Context.MODE_PRIVATE))
                 worker.warmUp()
-                for ((audio, selection) in phrases) {
+                for ((audio, selection, streamed) in phrases) {
                     withContext(Dispatchers.Main.immediate) { onProcessing(true) }
-                    val raw = worker.recognize(audio)
+                    val raw = worker.recognize(audio, streamed?.await())
                     val prepared = raw?.let { terms.prepare(it, options.language) }
+                    if (stream != null && prepared != null && options.editor != Editor.ORIGINAL) {
+                        withContext(Dispatchers.Main.immediate) { onDraft(finishText(prepared.text, options.noPeriod), true) }
+                    }
                     val edited = prepared?.let { worker.edit(it, selection) }
                     withContext(Dispatchers.Main.immediate) {
                         if (raw == null || prepared == null) onRejected("Не удалось распознать фразу на выбранных языках")
@@ -208,6 +247,8 @@ internal class SpeechSession(
                             onPhrase(raw, finishText(edited ?: prepared.text, options.noPeriod))
                         }
                         onProcessing(false)
+                        pending--
+                        if (pending == 0 && !stopping && latest.isNotEmpty()) onDraft(latest, false)
                     }
                 }
             }
@@ -225,7 +266,8 @@ internal class SpeechSession(
                                 val peak = frame.maxOf { kotlin.math.abs(it) }
                                 levels.trySend((peak * 300).toInt())
                             }
-                            vad.accept(frame)?.let { enqueue(it) }
+                            val phrase = vad.accept(frame)
+                            if (phrase != null) enqueue(phrase) else stream?.offer(vad)
                         }
                         ensureActive()
                         vad.flush()?.let { enqueue(it) }
@@ -233,6 +275,7 @@ internal class SpeechSession(
                 }
             }
         } finally {
+            stream?.close()
             levels.close()
             phrases.close()
             // The microphone is released even if the last phrase is still being edited.

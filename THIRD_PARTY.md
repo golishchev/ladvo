@@ -7,6 +7,7 @@
 | Компонент | Назначение | Лицензия и уведомления |
 | --- | --- | --- |
 | [GigaAM v4](https://github.com/salute-developers/GigaAM), [CTC E2E INT8 от ai-babai](https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/b383b237364db47ff2e0682cde51be5396c97b7b/ctc-e2e) | Распознавание речи | [MIT, Giga](app/src/main/assets/licenses/gigaam.txt) |
+| [GigaAM v4 E2E RNN-T 640 мс, INT8 от ai-babai](https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt-streaming-640ms) | Потоковое распознавание речи | [MIT, Giga](app/src/main/assets/licenses/gigaam.txt), [уведомление об энкодере](app/src/main/assets/licenses/models.txt) и [Apache-2.0](app/src/main/assets/licenses/apache-2.0.txt) |
 | [Silero VAD 6.3](https://github.com/snakers4/silero-vad/tree/v6.3) | Определение границ речи и пауз | [MIT, Silero Team](app/src/main/assets/licenses/silero.txt) |
 | [ONNX Runtime Android 1.26.0](https://github.com/microsoft/onnxruntime/tree/v1.26.0) | Выполнение GigaAM и Silero VAD | [MIT, Microsoft](app/src/main/assets/licenses/onnxruntime.txt) и [уведомления об отдельных компонентах](app/src/main/assets/licenses/onnxruntime-third-party.txt) |
 | [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B), [GGUF Q5_K_M от Unsloth](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0) | Редактирование расшифровки на устройстве | [Apache-2.0](app/src/main/assets/licenses/apache-2.0.txt) |

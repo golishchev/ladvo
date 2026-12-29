@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from zipfile import ZipFile
 
-from activate import MODELS, SLIM_CODE, digest
+from activate import MODELS, SLIM_CODE, STREAM_MODEL, digest
 
 ROOT = Path(__file__).resolve().parents[1]
 CERTIFICATE = "f537bb1030910093e3b21ee08916ce25087ab5c77ed7fa511ca476dbf278ea41"
@@ -43,7 +43,7 @@ def inspect(apk):
 def check_assets(apk, code):
     required = {"assets/giga/preprocessor.onnx", "assets/giga/tokens.txt", "assets/giga/silero.onnx",
                 "lib/arm64-v8a/librech.so", "assets/licenses/models.txt"}
-    forbidden = {"assets/test.wav"}
+    forbidden = {"assets/test.wav", STREAM_MODEL.asset}
     weights = {model.asset for model in MODELS}
     if code >= SLIM_CODE:
         forbidden.update(weights)
@@ -51,7 +51,11 @@ def check_assets(apk, code):
         required.update(weights)
     with ZipFile(apk) as contents:
         names = set(contents.namelist())
-        if forbidden & names or not required <= names or not all(contents.getinfo(p).file_size for p in required):
+        # Reject the former local build's graphs and the new downloadable pack alike.
+        bundled_stream = any(name.startswith("assets/giga/stream/") or name.endswith("/" + STREAM_MODEL.filename)
+                             for name in names)
+        if (forbidden & names or bundled_stream
+                or not required <= names or not all(contents.getinfo(p).file_size for p in required)):
             raise ValueError("Check model assets or debug fixtures")
 
 
@@ -74,9 +78,9 @@ def prepare(source, site, apk, code, version):
     return meta
 
 
-def publish(host, files, models=False):
+def publish(host, files, *, seed=None):
     ssh = ["ssh", "-o", "BatchMode=yes", host]
-    command = "cd /opt/ladvo && python3 -" + (" models" if models else "")
+    command = "cd /opt/ladvo && python3 -" + (f" {seed}" if seed else "")
     if files:
         job = uuid.uuid4().hex
         dest = "/opt/ladvo/incoming/" + job
@@ -95,6 +99,8 @@ def main(argv=None):
     source.add_argument("apk", type=Path, nargs="?")
     source.add_argument("--seed-models", type=Path, nargs="*", metavar="FILE",
                         help="Seed from published 0.7.3, or supply local GIGA QWEN files in that order.")
+    source.add_argument("--seed-stream", type=Path, metavar="FILE",
+                        help="Seed the streaming pack prepared by scripts/models.sh --stream.")
     parser.add_argument("--host", help="SSH host alias. Without it only local APK checks run.")
     args = parser.parse_args(argv)
     if args.host is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]*", args.host):
@@ -106,7 +112,13 @@ def main(argv=None):
         for model, path in zip(MODELS, args.seed_models):
             model.check(path)
             files.append((path.resolve(), model.filename))
-        publish(args.host, files, models=True)
+        publish(args.host, files, seed="models")
+        return
+    if args.seed_stream is not None:
+        if not args.host:
+            parser.error("Use --seed-stream FILE --host HOST")
+        STREAM_MODEL.check(args.seed_stream)
+        publish(args.host, [(args.seed_stream.resolve(), STREAM_MODEL.filename)], seed="stream")
         return
     code, version = inspect(args.apk)
     if args.apk.name != f"ladvo-{version}-arm64.apk":

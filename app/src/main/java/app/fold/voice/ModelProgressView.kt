@@ -92,6 +92,10 @@ internal class ModelProgressView(context: Context) : LinearLayout(context) {
             return
         }
         visibility = VISIBLE
+        if (rows.keys != models.mapTo(mutableSetOf()) { it.model }) {
+            items.removeAllViews()
+            rows.clear()
+        }
         models.forEach { state -> rows.getOrPut(state.model) { Row() }.update(state) }
 
         // Byte counts change much more often than the status text and retry action.
@@ -100,8 +104,13 @@ internal class ModelProgressView(context: Context) : LinearLayout(context) {
             }) return
         val stages = models.groupBy { it.stage }
         val message = buildList {
-            if (stages[ModelStage.READY]?.any { it.model == "GigaAM" } == true)
-                add("Можно диктовать. Правка через Qwen пока недоступна.")
+            fun ready(model: ModelAsset) = stages[ModelStage.READY]?.any { it.model == model.title } == true
+            if (ready(GIGA_MODEL) || ready(STREAM_MODEL)) {
+                if (models.any { it.model == STREAM_MODEL.title } && !ready(STREAM_MODEL))
+                    add("Можно диктовать. До конца загрузки текст появляется после паузы.")
+                else add("Можно диктовать.")
+                if (!ready(QWEN_MODEL)) add("Правка через Qwen пока недоступна.")
+            }
             for ((stage, files) in stages) {
                 val names = files.joinToString(" и ") { it.model }
                 when (stage) {

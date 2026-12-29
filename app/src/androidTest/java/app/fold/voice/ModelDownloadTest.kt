@@ -25,8 +25,11 @@ internal fun testModelDownloads(context: Context, results: Bundle) {
     check(GIGA_MODEL.url == "https://ladvo.ru/models/giga-0f61ec8ca695.onnx")
     check(QWEN_MODEL.url == "https://ladvo.ru/models/qwen-c3ef5827b322.gguf")
     check(GIGA_MODEL.size == 242080937L && QWEN_MODEL.size == 590057728L)
-    check(GIGA_MODEL.job != QWEN_MODEL.job)
-    for (item in listOf(GIGA_MODEL, QWEN_MODEL)) {
+    check(STREAM_MODEL.url == "https://ladvo.ru/models/stream-90cf4d5f9a7c.bin")
+    check(STREAM_MODEL.size == 251696297L)
+    val models = listOf(GIGA_MODEL, QWEN_MODEL, STREAM_MODEL)
+    check(models.map { it.job }.distinct().size == 3)
+    for (item in models) {
         val job = downloads.scheduleInfo(item, local = false)
         check(job.id != Updates.NOW && job.id != Updates.DAILY && job.id == item.job)
         check(job.isPersisted && !job.isPeriodic && job.requiredNetwork != null)
@@ -114,6 +117,24 @@ internal fun testModelDownloads(context: Context, results: Bundle) {
         check(storage.hasRoom(giga, onlySpeech - 1))
         check(storage.hasRoom(qwen, onlySpeech - 1 + QWEN_MODEL.size))
         check(!storage.hasRoom(qwen, onlySpeech - 2 + QWEN_MODEL.size))
+        if (!BuildConfig.BUNDLED_STREAM) {
+            val stream = checkNotNull(storage.slot(STREAM_MODEL.job))
+            val all = onlySpeech - 1 + QWEN_MODEL.size + STREAM_MODEL.size
+            check(!storage.hasRoom(stream, all - 1) && storage.hasRoom(stream, all))
+            val live = SpeechOptions(Voice.GIGA, MIXED, Editor.ORIGINAL, Style.CLEAN, "", false, 1000, streaming = true)
+            val paused = live.copy(streaming = false)
+            check(live.forSession(root) == null)
+            check(live.copy(voice = Voice.BASIC, streaming = false).forSession(root)?.voice == Voice.BASIC)
+            fun markReady(model: ModelSlot) {
+                java.io.RandomAccessFile(model.file, "rw").use { it.setLength(model.spec.size) }
+            }
+            markReady(giga)
+            check(live.forSession(root) == paused && live.streaming)
+            markReady(stream)
+            check(live.forSession(root) == live && paused.forSession(root) == paused)
+            check(giga.file.delete() && paused.forSession(root) == null && live.forSession(root) == live)
+            results.putString("stream_ready_and_pause_fallback", "OK")
+        }
         results.putString("models_storage_priority", "OK")
         val options = SpeechOptions(Voice.GIGA, MIXED, Editor.QWEN, Style.CLEAN, "", true, 1000)
         val prepared = Terms(Terms.examples).prepare("Проверь код ревью.", MIXED)

@@ -79,8 +79,17 @@ internal class PhraseDetector(context: Context, pauseMs: Int) : AutoCloseable {
             finishPhrase() else null
     }
 
+    // Keep trailing silence provisional. If speech resumes it becomes an interior
+    // pause, otherwise finishPhrase trims it to PAD. Never stream samples it can trim.
+    private val confirmedEnd get() = minOf(length, lastVoice + PAD)
+
+    fun confirmedPrefix(from: Int, minimum: Int): FloatArray? {
+        if (voicedFrames < MIN_VOICE || confirmedEnd - from < minimum) return null
+        return audio.copyOfRange(from, confirmedEnd)
+    }
+
     private fun finishPhrase(): FloatArray? {
-        val result = if (voicedFrames >= MIN_VOICE) audio.copyOf(minOf(length, lastVoice + PAD)) else null
+        val result = if (voicedFrames >= MIN_VOICE) audio.copyOf(confirmedEnd) else null
         length = 0
         lastVoice = 0
         voicedFrames = 0

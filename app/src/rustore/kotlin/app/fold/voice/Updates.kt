@@ -10,7 +10,7 @@ import android.content.pm.PackageManager
 import android.widget.LinearLayout
 import kotlinx.coroutines.flow.emptyFlow
 
-/** RuStore handles app updates. Only the two speech models are downloaded by Ladvo. */
+/** RuStore handles app updates. Ladvo downloads the models separately. */
 internal class Updates(context: Context) {
     private val app = context.applicationContext
     val version = app.packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0)).versionName
@@ -27,7 +27,7 @@ internal class Updates(context: Context) {
 
 internal fun SettingsDesign.addUpdateControls(host: Activity, dialog: Dialog, body: LinearLayout, updates: Updates) {
     body.addView(heading(host.getString(R.string.update_version, updates.version, "")))
-    body.addView(label("Обновления приложения доступны в RuStore. Обе модели для диктовки Ladvo загружает отдельно при первом запуске.", 16, ink).apply {
+    body.addView(label("Обновления приложения доступны в RuStore. Модели для диктовки Ladvo загружает отдельно при первом запуске.", 16, ink).apply {
         setLineSpacing(dp(3).toFloat(), 1f)
         setPadding(dp(8), 0, dp(8), dp(12))
     })

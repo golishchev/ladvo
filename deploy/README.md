@@ -25,12 +25,15 @@ Caddy получит сертификаты для обоих имён. До п�
 
 ## Подготовка моделей
 
-Начиная с 0.7.4 (код 18) приложение загружает две модели отдельно. Файлы `preprocessor.onnx`, `tokens.txt` и `silero.onnx` остаются в APK. Для моделей на сервере понадобится ещё около 794 МиБ. Каталоги `incoming` и `published` должны находиться на одной файловой системе.
+Начиная с 0.7.4 (код 18) Ladvo загружает GigaAM и Qwen отдельно. С версии 0.8.0 (код 21) для режима «Сразу в поле» нужен ещё один файл GigaAM. Файлы `preprocessor.onnx`, `tokens.txt` и `silero.onnx` остаются в APK. Три модели занимают на сервере около 1034 МиБ. Каталоги `incoming` и `published` должны находиться на одной файловой системе.
 
 | Файл | Байт | SHA-256 |
 | --- | ---: | --- |
 | [giga-0f61ec8ca695.onnx](https://ladvo.ru/models/giga-0f61ec8ca695.onnx) | 242080937 | `0f61ec8ca69517cb68e24531c5000053b80ab84cf7071cc294571edfae493462` |
 | [qwen-c3ef5827b322.gguf](https://ladvo.ru/models/qwen-c3ef5827b322.gguf) | 590057728 | `c3ef5827b322c4be08a3a26ce424460d8b37daf593356c2cc1f4e40a7ab0581b` |
+| [stream-90cf4d5f9a7c.bin](https://ladvo.ru/models/stream-90cf4d5f9a7c.bin) | 251696297 | `90cf4d5f9a7c01eda3dc9e810f7c3dd09e947f7f8252fce1ada66e5764a3ff4b` |
+
+### GigaAM для вставки после паузы и Qwen
 
 **Если на сервере уже есть 0.7.3**, выполните из корня проекта команду со своим SSH-псевдонимом в `SSH_HOST`. Сервер извлечёт недостающие файлы из `/opt/ladvo/published/releases/ladvo-0.7.3-arm64.apk`. По сети передаётся только скрипт. После проверки в текущей сборке появится ссылка на общий каталог `published/models`. Можно сразу тестировать загрузку по HTTPS. Сайт, APK и `updates.json` останутся прежними.
 
@@ -45,15 +48,26 @@ python3 deploy/publish.py --seed-models --host "$SSH_HOST"
 python3 deploy/publish.py --seed-models app/src/main/assets/giga/model.int8.onnx app/src/main/assets/llm/editor.gguf --host "$SSH_HOST"
 ```
 
-Обе команды выводят путь, размер и SHA-256 каждого файла. Проверьте докачку с помощью запроса одного байта. Для каждого файла ожидается ответ 206 с `Content-Range` вида `bytes 0-0/242080937` или `bytes 0-0/590057728`.
+### GigaAM для потоковой диктовки
+
+Перед первым выпуском 0.8.0 соберите пакет из четырёх графов ONNX и словаря. [Скрипт](../scripts/models.sh) проверяет исходные файлы по SHA-256. Команда `--seed-stream` проверит пакет на компьютере и сервере и разместит его рядом с остальными моделями. Она не меняет APK и `updates.json`. Повторно передавать GigaAM для вставки после паузы и Qwen не требуется.
 
 ```sh
-for model in giga-0f61ec8ca695.onnx qwen-c3ef5827b322.gguf; do
+./scripts/models.sh --stream
+python3 deploy/publish.py --seed-stream build/ladvo/stream/stream-90cf4d5f9a7c.bin --host "$SSH_HOST"
+```
+
+### Проверка перед выпуском
+
+Команды размещения моделей выводят путь, размер и SHA-256 каждого файла. Проверьте докачку с помощью запроса одного байта. Для каждого файла ожидается ответ 206 с полным размером из таблицы в `Content-Range`. Для потоковой модели это `bytes 0-0/251696297`.
+
+```sh
+for model in giga-0f61ec8ca695.onnx qwen-c3ef5827b322.gguf stream-90cf4d5f9a7c.bin; do
   curl -fsS --range 0-0 --max-filesize 1 -D - -o /dev/null "https://ladvo.ru/models/$model"
 done
 ```
 
-При обычной публикации `--host` сервер заново сверяет размер и полный SHA-256 каждой модели. Недостающие файлы он также может извлечь из 0.7.3. Если получить или проверить модели не удалось, публикация остановится до переключения `current`. Скрипт не перезаписывает существующие файлы. Для новых весов обновите контрольные суммы и размеры в [activate.py](activate.py) и приложении. Первые 12 знаков SHA-256 входят в имя файла. Сохраните прежние файлы для старых версий приложения.
+При обычной публикации `--host` сервер заново сверяет размер и полный SHA-256 каждой модели, необходимой этой версии. Из 0.7.3 можно извлечь только первые два файла. Если получить или проверить модели не удалось, публикация остановится до переключения `current`. Скрипт не перезаписывает существующие файлы. Для новых весов обновите контрольные суммы и размеры в [activate.py](activate.py) и приложении. Первые 12 знаков SHA-256 входят в имя файла. Сохраните прежние файлы для старых версий приложения.
 
 ## Подпись на компьютере автора
 
@@ -82,7 +96,7 @@ done
 
 ```sh
 ./scripts/sign-release.sh "$KEY_DIRECTORY"
-apk="dist/ladvo-0.7.4-arm64.apk"
+apk="dist/ladvo-0.8.0-arm64.apk"
 python3 deploy/publish.py "$apk"
 python3 -m unittest discover -s deploy
 ```
@@ -93,7 +107,7 @@ python3 -m unittest discover -s deploy
 python3 deploy/publish.py "$apk" --host "$SSH_HOST"
 curl -fsS https://ladvo.ru/updates.json
 curl -fsSI https://ladvo.ru/download/ladvo.apk
-curl -fsSI https://ladvo.ru/releases/ladvo-0.7.4-arm64.apk
+curl -fsSI https://ladvo.ru/releases/ladvo-0.8.0-arm64.apk
 ```
 
 5. Сопоставьте версию с тегом Git. Прикрепите публичный APK и соседний файл `.sha256` к соответствующему GitHub Release. Никогда не загружайте весь локальный каталог `dist`.

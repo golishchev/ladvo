@@ -14,12 +14,17 @@ private val russianWord = Regex("[А-Яа-яЁё]+")
 private val englishLetter = Regex("[a-zA-Z]")
 
 // Starting with the speaker's own words helps a small model edit requests rather than answer them.
-private fun opening(text: String, list: Boolean): String {
+private fun opening(text: String, style: Style): String {
     val words = text.split(' ', limit = 4)
     if (words.size < 2 || !russianWord.matches(words[0].removeSuffix(","))) return ""
     val first = words[0]
     val start = when {
         words.size < 3 || !russianWord.matches(words[1]) -> first
+        // Let the editor conjugate the verb in "я (не) хотеть ...".
+        style == Style.CLEAN && first.equals("я", true) -> {
+            val next = if (words[1].equals(first, true)) words[2] else words[1]
+            if (next.equals("не", true)) "$first не" else first
+        }
         // Preserve the verb in a negated request such as "Олег не отменяй".
         words.size == 4 && russianWord.matches(words[2]) && words[1].equals("не", true) ->
             "$first ${words[1]} ${words[2]}"
@@ -27,7 +32,7 @@ private fun opening(text: String, list: Boolean): String {
             "$first ${words[2]}"
         first.equals("ну", true) -> words[1]
         // A one-word bullet can make the decoder put every word on its own line.
-        list || first.equals("не", true) || first.length == 1 -> "$first ${words[1]}"
+        style == Style.NOTES || first.equals("не", true) || first.length == 1 -> "$first ${words[1]}"
         else -> first
     }
     return start.replaceFirstChar { it.uppercaseChar() }
@@ -48,7 +53,8 @@ internal fun qwenPrompt(
         punctuationOnly -> "Исправь только пунктуацию. Не переводи. Оставь все слова на исходных языках. Верни только текст."
         custom -> instruction(style, selection.custom, language)
         english -> "Edit the speaker's English text. Keep the facts, speaker, tense and negations. Return only the edit."
-        style == Style.CLEAN -> "Ты редактор русского текста. Сохрани смысл, лица, время и наклонение глаголов. Выведи только готовый текст."
+        style == Style.CLEAN -> "Ты редактор русского текста. Проверь окончания слов и формы глаголов. " +
+            "Сохрани смысл, лица, время и наклонение глаголов. Выведи только готовый текст."
         list -> "Ты редактор. Верни только маркированный список на русском языке."
         else -> "Ты редактор русского текста. Не отвечай собеседнику. Сохрани смысл, лица и время глаголов. Выведи только готовый текст."
     }
@@ -72,7 +78,7 @@ internal fun qwenPrompt(
         !english && list -> "$task\n\nФраза:\n$input"
         else -> "$task\n\n$input"
     }
-    val start = if (english || custom || punctuationOnly) "" else opening(input, list)
+    val start = if (english || custom || punctuationOnly) "" else opening(input, style)
     val prefix = if (list) "- $start".trimEnd() else start
     fun plain(s: String) = s.replace("<|", "< |")
     val chat = "<|im_start|>system\n${plain(rules)}<|im_end|>\n" +
@@ -83,6 +89,10 @@ internal fun qwenPrompt(
 
 private val word = Regex("[А-Яа-яЁёA-Za-z0-9]+")
 private val relativeDays = setOf("позавчера", "вчера", "сегодня", "завтра", "послезавтра", "yesterday", "today", "tomorrow")
+private val repeatedDay = Regex(
+    """(?<!\S)(${relativeDays.filter(russianWord::matches).joinToString("|")}) +\1(?=[\s.,!?]|$)""",
+    RegexOption.IGNORE_CASE
+)
 
 internal fun keepsQwenDetails(source: String, edited: String, style: Style, punctuationOnly: Boolean): Boolean {
     if (style == Style.CUSTOM && !punctuationOnly) return true
@@ -97,5 +107,7 @@ internal fun keepsQwenDetails(source: String, edited: String, style: Style, punc
     fun details(tokens: List<String>) = tokens.filterIndexed { i, token ->
         token in relativeDays || tokens.getOrNull(i - 1) == "без" || tokens.getOrNull(i - 1) == "without"
     }
-    return details(before) == details(after)
+    if (details(before) == details(after)) return true
+    // Accept "завтра завтра" → "завтра" only if every other word stays in place.
+    return style == Style.CLEAN && words(repeatedDay.replace(source, "$1")) == after
 }

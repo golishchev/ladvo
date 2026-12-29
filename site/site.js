@@ -26,6 +26,7 @@ function setupExample() {
     stopHint.hidden = true;
     for (const word of words) word.classList.remove('pending');
     typed.textContent = result;
+    typed.parentElement.setAttribute('aria-busy', 'false');
     action.textContent = 'Повторить пример';
   }
 
@@ -47,11 +48,15 @@ function setupExample() {
 
   function reveal(index) {
     words[index].classList.remove('pending');
+    const start = index < pauseAt ? 0 : pauseAt;
+    const draft = words.slice(start, index + 1).map(word => word.textContent).join(' ');
+    typed.textContent = start ? firstResult + ' ' + draft : draft;
     timer = setTimeout(() => speak(index + 1), 140 + words[index].textContent.length * 20);
   }
 
   button.addEventListener('click', () => {
     if (timer !== undefined) return finish();
+    typed.parentElement.setAttribute('aria-busy', 'true');
     typed.textContent = '';
     stopHint.hidden = false;
     demo.classList.add('playing', 'listening');

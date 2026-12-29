@@ -83,6 +83,6 @@ class ModelJob : JobService() {
     }
 
     private companion object {
-        val locks = mapOf(GIGA_MODEL.job to Mutex(), QWEN_MODEL.job to Mutex())
+        val locks = downloadableModels.associate { it.job to Mutex() }
     }
 }

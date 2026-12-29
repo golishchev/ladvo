@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private lateinit var style: TextView
     private lateinit var terms: TextView
     private lateinit var voiceRow: View
+    private lateinit var streamRow: View
+    private lateinit var streamLabel: TextView
+    private val insertionModes = listOf("После паузы", "Сразу в поле")
     private lateinit var recognition: TextView
     private lateinit var editor: TextView
     private lateinit var credentials: TextView
@@ -80,6 +83,9 @@ class MainActivity : Activity() {
         language = ui.choice(text, "Язык диктовки") { chooseLanguage() }
         voiceRow = ui.optional(text) {
             recognition = ui.choice(it, "Распознавание речи") { chooseVoice() }
+        }
+        streamRow = ui.optional(text) {
+            streamLabel = ui.choice(it, "Вставка текста") { chooseInsertion() }
         }
         style = ui.choice(text, "Стиль и пунктуация") { openPage(Page.STYLES) }
         style.observeStyle(prefs) { refreshStyle(SpeechOptions.read(prefs)) }
@@ -212,6 +218,8 @@ class MainActivity : Activity() {
         refreshStyle(o)
         refreshTerms(o)
         recognition.text = o.voice.title
+        streamRow.visibility = if (o.voice == Voice.GIGA) View.VISIBLE else View.GONE
+        streamLabel.text = insertionModes[if (o.streaming) 1 else 0]
         val model = OpenAiAccess.model(prefs)
         editor.text = if (o.editor == Editor.OPENAI) "OpenAI · $model" else o.editor.title
         credentials.text = when {
@@ -226,6 +234,15 @@ class MainActivity : Activity() {
         val hints = languages.keys.map { if (it == MIXED) ui.localRecognition else null }
         track(ui.picker("Язык диктовки", languages.values.toList(), languages.keys.indexOf(current), hints) { i ->
             prefs.edit().putString("lang", languages.keys.elementAt(i)).apply()
+            refresh()
+        })
+    }
+
+    private fun chooseInsertion() {
+        val hints = listOf("В поле появляется только готовая фраза.",
+            "Слова появляются в поле во время диктовки. После паузы Ladvo исправит фразу, если вы не меняли текст и не двигали курсор.")
+        track(ui.picker("Вставка текста", insertionModes, if (SpeechOptions.read(prefs).streaming) 1 else 0, hints) { i ->
+            prefs.edit { putBoolean(SpeechOptions.STREAMING, i == 1) }
             refresh()
         })
     }

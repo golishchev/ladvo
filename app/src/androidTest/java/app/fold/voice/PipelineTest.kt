@@ -15,6 +15,12 @@ internal fun testPauseOptions(context: Context, results: Bundle) {
     try {
         val defaults = SpeechOptions.read(prefs)
         check(defaults.pauseMs == 1000)
+        check(defaults.streaming)
+        prefs.edit().putBoolean(SpeechOptions.STREAMING, false).apply()
+        check(!SpeechOptions.read(prefs).streaming)
+        prefs.edit().putBoolean(SpeechOptions.STREAMING, true).apply()
+        check(SpeechOptions.read(prefs).streaming)
+        results.putString("stream_preferences", "OK")
         check(defaults.voice == Voice.GIGA && defaults.editor == Editor.QWEN)
         results.putString("default_giga_qwen", "OK")
         for ((saved, expected) in mapOf(500 to 1000, 1000 to 1000, 2000 to 2000, 3000 to 3000, 9000 to 1000)) {
@@ -28,12 +34,16 @@ internal fun testPauseOptions(context: Context, results: Bundle) {
 }
 
 /** Real offline ASR, language detection, endpointing, and LLM on bundled synthetic speech. */
-internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
+internal fun syntheticSpeech(context: Context): FloatArray {
     val wav = context.assets.open("test.wav").use { it.readBytes() }
     val start = wav.toString(Charsets.ISO_8859_1).indexOf("data") + 8
     check(start > 8)
     val pcm = ByteBuffer.wrap(wav, start, wav.size - start).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-    val speech = FloatArray(pcm.remaining()) { pcm.get() / 32768f }
+    return FloatArray(pcm.remaining()) { pcm.get() / 32768f }
+}
+
+internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
+    val speech = syntheticSpeech(context)
     // Feed identical samples and measure endpoint positions, independent of CPU speed.
     check(PAUSES.keys.toList() == listOf(1000, 2000, 3000))
     val endings = PAUSES.keys.map { pause ->
@@ -139,6 +149,21 @@ internal fun testPipeline(context: Context, results: Bundle) = runBlocking {
     }
     results.putString("languages", "OK")
     PhraseWorker(context, options).use { worker ->
+        // Exercise the actual local decoder, including the opening and edit guards.
+        for ((spoken, expected) in listOf(
+            "Мы вчера ходил в магазин." to "Мы вчера ходили в магазин",
+            "Я хотеть купить хлеб." to "Я хочу купить хлеб"
+        )) {
+            val corrected = checkNotNull(worker.edit(Terms.Prepared(spoken)))
+            check(corrected.trimEnd('.') == expected) { "Unexpected correction: $corrected" }
+        }
+        results.putString("qwen_agreement", "OK")
+        val request = "до 15 часов проверь договор отправь счёт и напиши мне"
+        val addressed = checkNotNull(worker.edit(Terms.Prepared(request)))
+        val words = Regex("[а-яё]+").findAll(addressed.lowercase()).map { it.value }.toSet()
+        check(words.containsAll(listOf("проверь", "отправь", "напиши")))
+        results.putString("qwen_keeps_address", "OK")
+
         val mixed = "Давайте проверим code review в пятницу в 15:30."
         val edited = checkNotNull(worker.edit(Terms.Prepared(mixed)))
         results.putString("mixed_sample", edited)
